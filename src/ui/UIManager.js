@@ -141,7 +141,9 @@ export class UIManager {
       hudTimer: document.getElementById('hud-timer'),
       hudTeamChip: document.getElementById('hud-team-chip'),
       hudTeam: document.getElementById('hud-team'),
+      hudTeammates: document.getElementById('hud-teammates'),
       hudMoveStatus: document.getElementById('hud-move-status'),
+      btnHudCamEye: document.getElementById('btn-hud-cam-eye'),
       hudCamera: document.getElementById('hud-camera'),
       hudFps: document.getElementById('hud-fps'),
       killfeed: document.getElementById('killfeed'),
@@ -324,6 +326,7 @@ export class UIManager {
     this.elements.btnResultsMenu?.addEventListener('click', clickWrap(handlers.onQuitToMenu));
     this.elements.btnHudMute?.addEventListener('click', clickWrap(handlers.onToggleMute));
     this.elements.btnHudPause?.addEventListener('click', clickWrap(handlers.onPause));
+    this.elements.btnHudCamEye?.addEventListener('click', clickWrap(handlers.onToggleCamera));
     this.elements.btnReload?.addEventListener('click', () => window.location.reload());
 
     this.elements.slotBtn0?.addEventListener('click', () => handlers.onSwitchSlot?.(0));
@@ -883,6 +886,7 @@ export class UIManager {
       gameState,
       countdownSec = 0,
       teamLabel = '',
+      teammates = [],
       isTraining = false,
     } = context;
 
@@ -931,6 +935,18 @@ export class UIManager {
     if (this.elements.hudTeamChip && this.elements.hudTeam) {
       this.elements.hudTeamChip.classList.toggle('hidden', !teamLabel);
       if (teamLabel) this.elements.hudTeam.textContent = teamLabel;
+    }
+
+    if (this.elements.hudTeammates) {
+      this.elements.hudTeammates.classList.toggle('hidden', teammates.length === 0);
+      if (teammates.length > 0) {
+        this.elements.hudTeammates.innerHTML = teammates
+          .map(
+            (m) =>
+              `<div class="ros-mate-chip" style="border-bottom-color:${m.alive ? '#22c55e' : '#ef4444'}">${m.username}</div>`
+          )
+          .join('');
+      }
     }
 
     const isWaitingOrCountdown =

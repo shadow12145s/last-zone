@@ -399,6 +399,39 @@ export class EnvironmentManager {
       compoundGroup.add(hub);
       this._turbineRotors.push(hub);
     }
+
+    // 9. Red-Roof Village Cottages along valley roads
+    {
+      const redRoofMat = new THREE.MeshStandardMaterial({ color: 0xb44332, roughness: 0.85, flatShading: true });
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.9, flatShading: true });
+      const villages = [
+        [-46, -18, 0.3],
+        [-24, 56, -0.4],
+      ];
+      for (let i = 0; i < villages.length; i += 1) {
+        const [vx, vz, rot] = villages[i];
+        const vy = getTerrainHeight(vx, vz);
+        this._buildingObstructions.push({ x: vx, z: vz, r: 9 });
+        addBox(compoundGroup, vx, vy + 1.8, vz, 6.2, 3.6, 5.2, wallMat, rot);
+        addBox(compoundGroup, vx, vy + 4.1, vz, 6.9, 1.1, 5.9, redRoofMat, rot);
+      }
+    }
+
+    // 10. Roadside Highway Billboards overlooking coast
+    {
+      const boardFaceMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75, flatShading: true });
+      const boards = [
+        [-18, 28, 0.55],
+        [48, 38, -0.65],
+      ];
+      for (let i = 0; i < boards.length; i += 1) {
+        const [bx, bz, rot] = boards[i];
+        const by = getTerrainHeight(bx, bz);
+        addBox(compoundGroup, bx - 1.6, by + 2.4, bz, 0.3, 4.8, 0.3, matDarkSteel, rot);
+        addBox(compoundGroup, bx + 1.6, by + 2.4, bz, 0.3, 4.8, 0.3, matDarkSteel, rot);
+        addBox(compoundGroup, bx, by + 4.4, bz, 6.2, 2.8, 0.28, boardFaceMat, rot);
+      }
+    }
   }
 
   _buildInstancedTrees() {
@@ -449,10 +482,15 @@ export class EnvironmentManager {
       const coneLowGeo = new THREE.ConeGeometry(1.7, 3.2, 6);
       const coneHighGeo = new THREE.ConeGeometry(1.25, 2.6, 6);
       const foliageMat = new THREE.MeshStandardMaterial({
-        color: 0x2f6336,
+        color: 0xffffff,
         roughness: 0.88,
         flatShading: true,
       });
+      const foliagePalette = [
+        new THREE.Color(0x2f6336),
+        new THREE.Color(0x4f7736),
+        new THREE.Color(0x9a5c38),
+      ];
 
       const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pineTransforms.length);
       const conesLow = new THREE.InstancedMesh(coneLowGeo, foliageMat, pineTransforms.length);
@@ -466,6 +504,9 @@ export class EnvironmentManager {
 
       for (let i = 0; i < pineTransforms.length; i += 1) {
         const t = pineTransforms[i];
+        const c = foliagePalette[i % foliagePalette.length];
+        conesLow.setColorAt(i, c);
+        conesHigh.setColorAt(i, c);
         dummy.rotation.set(0, t.rotY, 0);
         dummy.scale.setScalar(t.scale);
 

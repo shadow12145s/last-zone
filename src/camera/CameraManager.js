@@ -22,9 +22,9 @@ export class CameraManager {
     this.mouseSensitivity = quality.settings?.mouseSensitivity ?? 0.0022;
     this.mobileSensitivity = quality.settings?.mobileSensitivity ?? 0.0042;
 
-    this.tpsDesiredDistance = quality.settings?.tpsDistance ?? 4.2;
-    this.tpsShoulderOffset = 0.44;
-    this.tpsPivotHeight = 1.55;
+    this.tpsDesiredDistance = quality.settings?.tpsDistance ?? 3.35;
+    this.tpsShoulderOffset = 0.50;
+    this.tpsPivotHeight = 1.48;
     this.fpsEyeHeight = 1.62;
     this._currentTpsDistance = this.tpsDesiredDistance;
     this._currentFov = this.baseFov;
@@ -114,7 +114,7 @@ export class CameraManager {
       return;
     }
 
-    const desiredDist = options.isDeploying ? 6.0 : options.isAiming ? 2.6 : this.tpsDesiredDistance;
+    const desiredDist = options.isDeploying ? 6.0 : options.isAiming ? 2.1 : this.tpsDesiredDistance;
     const cosPitch = Math.cos(effectivePitch);
     this._lookDir.set(
       -Math.sin(this.yaw) * cosPitch,

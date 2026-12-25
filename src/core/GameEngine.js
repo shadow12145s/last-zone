@@ -173,6 +173,7 @@ export class GameEngine {
       onPlayAgain: () => this.restartMatch(),
       onQuitToMenu: () => this.returnToMainMenu(),
       onPause: () => this.pause(),
+      onToggleCamera: () => this.toggleCamera(),
       onToggleMute: () => {
         const nextMuted = !this.quality.settings.muted;
         this._applySettings({ ...this.quality.settings, muted: nextMuted });
@@ -1378,6 +1379,7 @@ export class GameEngine {
       let aliveCount = this.playerController.alive ? 1 : 0;
       let totalPlayers = 1;
       let teamLabel = '';
+      let teammates = [];
 
       if (this.isOnlineMatch && this.netClient.roomState) {
         const aliveRemote = [...this.remotePlayers.values()].filter((r) => r.alive).length;
@@ -1391,6 +1393,7 @@ export class GameEngine {
           (this.netClient.roomState.mode === 'DUO' || this.netClient.roomState.mode === 'SQUAD')
         ) {
           teamLabel = `T${me.teamId + 1}`;
+          teammates = [...this.remotePlayers.values()].filter((r) => r.isTeammate);
         }
       } else if (this.activeMode === 'OFFLINE_SOLO') {
         aliveCount += this.botManager.getAliveCount();
@@ -1415,6 +1418,7 @@ export class GameEngine {
         gameState: this.stateManager.state,
         countdownSec: this._phaseCountdown,
         teamLabel,
+        teammates,
         isTraining: this.activeMode === 'TRAINING_GROUND',
       });
     } else if (

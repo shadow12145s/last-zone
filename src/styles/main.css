@@ -1718,6 +1718,26 @@ body,
   gap: 4px;
 }
 
+.ros-minimap-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ros-eye-btn {
+  pointer-events: auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  background: rgba(15, 23, 42, 0.55);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
 .minimap-frame.fn-minimap-box {
   position: relative;
   width: 126px;
@@ -1931,15 +1951,65 @@ body,
   cursor: pointer;
 }
 
-/* Bottom-Left Health & Shield Bars */
-.fn-vitals-dock {
+/* Bottom-Center ROS/PUBG Combat Dock */
+.ros-combat-dock {
   position: absolute;
-  left: max(14px, env(safe-area-inset-left));
-  bottom: max(14px, env(safe-area-inset-bottom));
-  width: min(285px, 38vw);
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 5px;
+  width: min(330px, 56vw);
+}
+
+.ros-combat-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ros-cons-pill {
+  pointer-events: auto;
+  background: rgba(11, 16, 23, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  padding: 4px 10px;
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.fn-vitals-dock.ros-center-vitals {
+  position: static;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ros-teammates-row {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ros-mate-chip {
+  flex: 1;
+  max-width: 105px;
+  background: rgba(11, 16, 23, 0.65);
+  border-bottom: 2px solid #22c55e;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #f8fafc;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .fn-bar-row {
@@ -2077,25 +2147,26 @@ body,
 }
 .touch-btn {
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.26);
-  background: rgba(11, 16, 23, 0.74);
-  color: var(--text-main);
+  border: 2px solid rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
   touch-action: none;
 }
-.touch-btn-xs { width: 44px; height: 44px; font-size: 10px; }
-.touch-btn-sm { width: 50px; height: 50px; font-size: 11px; }
+.touch-btn-xs { width: 42px; height: 42px; font-size: 10px; }
+.touch-btn-sm { width: 48px; height: 48px; font-size: 11px; }
 .touch-btn-fire {
   grid-column: 2 / 4;
   justify-self: end;
   width: 72px;
   height: 72px;
   font-size: 13px;
-  background: rgba(239, 68, 68, 0.88);
-  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.72);
 }
 .touch-btn.active { background: var(--accent); color: #111827; }
 
@@ -2157,8 +2228,6 @@ body,
   .fn-stats-strip { width: 88px; font-size: 9px; }
   .fn-waiting-banner { top: 48px; padding: 4px 12px; }
   .fn-wait-sec { font-size: 16px; }
-  .fn-vitals-dock { bottom: 138px; left: 10px; width: 175px; }
-  .fn-loadout-dock { bottom: auto; top: 132px; right: 10px; }
-  .fn-slot-tile { width: 46px; height: 44px; padding: 3px; }
-  .fn-cons-tile { width: 40px; height: 44px; }
+  .ros-combat-dock { width: 175px; bottom: 8px; }
+  .fn-slot-tile { width: 56px; height: 44px; padding: 3px; }
 }

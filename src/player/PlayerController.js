@@ -152,10 +152,22 @@ export class PlayerController {
     vest.castShadow = true;
     this._root.add(vest);
 
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.2), matAccent);
-    pack.position.set(0, 1.18, 0.24);
+    // Tactical Battle Royale Backpack (tan shell + blue side stripe + bedroll + canteen)
+    const packMat = new THREE.MeshStandardMaterial({ color: 0xd6d3c9, roughness: 0.8, flatShading: true });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.55, flatShading: true });
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.24), packMat);
+    pack.position.set(0, 1.18, 0.27);
     pack.castShadow = true;
     this._root.add(pack);
+
+    const stripeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.25), strapMat);
+    stripeL.position.set(-0.18, 1.18, 0.27);
+    const stripeR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.25), strapMat);
+    stripeR.position.set(0.18, 1.18, 0.27);
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.44, 8), matArmor);
+    roll.rotation.z = Math.PI * 0.5;
+    roll.position.set(0, 1.46, 0.26);
+    this._root.add(stripeL, stripeR, roll);
 
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 1.62, 0);

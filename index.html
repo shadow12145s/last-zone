@@ -565,11 +565,19 @@
           <strong id="waiting-timer-sec" class="fn-wait-sec">4s</strong>
         </div>
 
-        <!-- Top Right: Square Minimap + Stats Strip Below + Killfeed -->
+        <!-- Top-Right Minimap + Eye Camera Button + Telemetry -->
         <div class="hud-top-right fn-minimap-cluster">
-          <div class="minimap-frame fn-minimap-box">
-            <span class="fn-map-key">M</span>
-            <canvas id="minimap-canvas" width="136" height="136"></canvas>
+          <div class="ros-minimap-row">
+            <button id="btn-hud-cam-eye" class="ros-eye-btn" type="button" aria-label="Toggle FPS/TPS Camera" title="Switch Camera (V)">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+            <div class="minimap-frame fn-minimap-box">
+              <span class="fn-map-key">M</span>
+              <canvas id="minimap-canvas" width="136" height="136"></canvas>
+            </div>
           </div>
           <div class="fn-stats-strip">
             <span class="fn-stat-cell"><em>T</em> <strong id="hud-timer">0:00</strong></span>
@@ -601,33 +609,33 @@
 
         <button id="loot-prompt" class="loot-prompt hidden" type="button">[E] PICK UP</button>
 
-        <!-- Bottom Left: Bold Shield & Green Health Bars -->
-        <div class="fn-vitals-dock">
-          <div class="fn-bar-row">
-            <span class="fn-bar-icon fn-shield-icon">&#9737;</span>
-            <div class="fn-bar-track"><div id="bar-shield" class="bar-fill fn-bar-shield"></div></div>
-            <span id="val-shield" class="fn-bar-num">0</span>
+        <!-- Bottom-Center Combat Bar (ROS / PUBG Mobile Style: Meds + Shield/HP + Squad + Weapons) -->
+        <div class="ros-combat-dock">
+          <div class="ros-combat-row">
+            <button id="btn-use-medkit" class="ros-cons-pill" type="button" title="Use Medkit [H]">
+              <span class="cons-key">+</span> MED <strong id="hud-medkits">1</strong>
+            </button>
+            <button id="btn-use-shield" class="ros-cons-pill" type="button" title="Charge Shield [G]">
+              <span class="cons-key">&#9737;</span> SHLD <strong id="hud-shields">1</strong>
+            </button>
           </div>
-          <div class="fn-bar-row fn-bar-hp-row">
-            <span class="fn-bar-icon fn-hp-icon">+</span>
-            <div class="fn-bar-track fn-hp-track"><div id="bar-health" class="bar-fill fn-bar-health"></div></div>
-            <span id="val-health" class="fn-bar-num">100</span>
-          </div>
-        </div>
 
-        <!-- Bottom Right: Weapon Loadout & Consumable Hotbar -->
-        <div class="fn-loadout-dock">
+          <div class="fn-vitals-dock ros-center-vitals">
+            <div class="fn-bar-row">
+              <span class="fn-bar-icon fn-shield-icon">&#9737;</span>
+              <div class="fn-bar-track"><div id="bar-shield" class="bar-fill fn-bar-shield"></div></div>
+              <span id="val-shield" class="fn-bar-num">0</span>
+            </div>
+            <div class="fn-bar-row fn-bar-hp-row">
+              <span class="fn-bar-icon fn-hp-icon">+</span>
+              <div class="fn-bar-track fn-hp-track"><div id="bar-health" class="bar-fill fn-bar-health"></div></div>
+              <span id="val-health" class="fn-bar-num">100</span>
+            </div>
+          </div>
+
+          <div id="hud-teammates" class="ros-teammates-row hidden"></div>
+
           <div class="fn-hotbar-row">
-            <button id="btn-use-medkit" class="fn-slot-tile fn-cons-tile" type="button">
-              <span class="slot-idx">H</span>
-              <span class="slot-name">MED</span>
-              <strong id="hud-medkits" class="slot-ammo">1</strong>
-            </button>
-            <button id="btn-use-shield" class="fn-slot-tile fn-cons-tile" type="button">
-              <span class="slot-idx">G</span>
-              <span class="slot-name">SHLD</span>
-              <strong id="hud-shields" class="slot-ammo">1</strong>
-            </button>
             <button id="slot-btn-0" class="weapon-slot fn-slot-tile active" type="button">
               <span class="slot-idx">1</span>
               <span id="slot-name-0" class="slot-name">K9-TAC</span>
@@ -645,7 +653,7 @@
           Click viewport to lock mouse (LMB Fire / RMB Aim) &bull; F Fire &bull; R Reload &bull; V Cam &bull; ESC Pause
         </div>
 
-        <!-- Mobile Touch Controls -->
+        <!-- Mobile Translucent Circular Combat Controls -->
         <div id="touch-controls" class="touch-controls hidden">
           <div id="joystick-zone" class="joystick-zone">
             <div id="joystick-base" class="joystick-base">
@@ -656,12 +664,24 @@
           <div id="camera-drag-zone" class="camera-drag-zone"></div>
 
           <div class="touch-actions">
-            <button id="btn-touch-cam" class="touch-btn touch-btn-xs" type="button">CAM</button>
-            <button id="btn-touch-reload" class="touch-btn touch-btn-xs" type="button">RLD</button>
-            <button id="btn-touch-aim" class="touch-btn touch-btn-sm" type="button">AIM</button>
-            <button id="btn-touch-sprint" class="touch-btn touch-btn-sm" type="button">RUN</button>
-            <button id="btn-touch-jump" class="touch-btn touch-btn-sm" type="button">JMP</button>
-            <button id="btn-touch-fire" class="touch-btn touch-btn-fire" type="button">FIRE</button>
+            <button id="btn-touch-cam" class="touch-btn touch-btn-xs" type="button" aria-label="Switch Camera">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>
+              </svg>
+            </button>
+            <button id="btn-touch-reload" class="touch-btn touch-btn-xs" type="button" aria-label="Reload">RLD</button>
+            <button id="btn-touch-aim" class="touch-btn touch-btn-sm" type="button" aria-label="Aim">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
+              </svg>
+            </button>
+            <button id="btn-touch-sprint" class="touch-btn touch-btn-sm" type="button" aria-label="Sprint">RUN</button>
+            <button id="btn-touch-jump" class="touch-btn touch-btn-sm" type="button" aria-label="Jump">JMP</button>
+            <button id="btn-touch-fire" class="touch-btn touch-btn-fire" type="button" aria-label="Fire Weapon">
+              <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor">
+                <path d="M14.5 3.5c1.5 0 4.5 2 4.5 6.5 0 3-2 5.5-2 5.5l-1.5 4.5h-5l-1.5-4.5S7 13 7 10c0-4.5 3-6.5 4.5-6.5h3z"/>
+              </svg>
+            </button>
           </div>
         </div>
       </div>
