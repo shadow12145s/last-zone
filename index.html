@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1017" />
+    <title>LAST ZONE V1.0 — Battle Royale</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="LAST ZONE 3D Viewport"></canvas>
+
+      <!-- Loading Overlay -->
+      <div id="screen-loading" class="overlay-screen active">
+        <div class="panel panel-compact">
+          <div class="brand-tag">VEYRON ISLAND // ENGINE BOOT</div>
+          <h1 class="brand-title">LAST ZONE</h1>
+          <div class="progress-track">
+            <div id="loading-bar" class="progress-fill"></div>
+          </div>
+          <p id="loading-status" class="status-text">Initializing 3D subsystems...</p>
+        </div>
+      </div>
+
+      <!-- Main Menu Overlay -->
+      <div id="screen-menu" class="overlay-screen">
+        <div class="panel panel-menu">
+          <div class="brand-tag">V1.0.0 // 8-PLAYER BATTLE ROYALE</div>
+          <h1 class="brand-title">LAST ZONE</h1>
+          <p class="menu-subtitle">
+            Drop onto Veyron Island, scavenge weapons &amp; armor, outlast 7 AI contenders, and survive the shrinking zone.
+          </p>
+          <div class="menu-actions">
+            <button id="btn-play" class="btn btn-primary" type="button">PLAY SOLO BATTLE ROYALE</button>
+            <button id="btn-settings" class="btn btn-secondary" type="button">SETTINGS</button>
+          </div>
+          <div class="controls-grid">
+            <div class="control-item"><span>WASD</span>Move</div>
+            <div class="control-item"><span>LMB / F</span>Fire</div>
+            <div class="control-item"><span>RMB / C</span>Aim</div>
+            <div class="control-item"><span>R / E</span>Reload / Loot</div>
+            <div class="control-item"><span>H / G</span>Med / Shield</div>
+            <div class="control-item"><span>V / ESC</span>Cam / Pause</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lobby / Countdown Overlay -->
+      <div id="screen-lobby" class="overlay-screen">
+        <div class="panel panel-menu">
+          <div class="brand-tag">MATCHMAKING // VEYRON ISLAND</div>
+          <h2 id="lobby-title" class="section-title">SQUAD READY (8/8)</h2>
+          <div id="lobby-roster" class="lobby-roster"></div>
+          <div id="lobby-countdown" class="countdown-badge">STARTING...</div>
+          <div class="menu-actions">
+            <button id="btn-lobby-launch" class="btn btn-primary" type="button">DROP NOW</button>
+            <button id="btn-lobby-cancel" class="btn btn-ghost" type="button">BACK TO MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings Overlay -->
+      <div id="screen-settings" class="overlay-screen">
+        <div class="panel panel-menu">
+          <div class="brand-tag">CONFIGURATION</div>
+          <h2 class="section-title">SETTINGS</h2>
+          <div class="settings-list">
+            <label class="setting-row">
+              <span>Graphics Quality</span>
+              <select id="setting-quality" class="setting-select">
+                <option value="LOW">LOW (Max FPS)</option>
+                <option value="MEDIUM">MEDIUM (Balanced)</option>
+                <option value="HIGH">HIGH (Sharp Shadows)</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Mouse Sensitivity</span>
+              <input id="setting-mouse-sens" type="range" min="0.0008" max="0.005" step="0.0002" />
+            </label>
+            <label class="setting-row">
+              <span>Touch Sensitivity</span>
+              <input id="setting-touch-sens" type="range" min="0.0015" max="0.008" step="0.0003" />
+            </label>
+            <label class="setting-row">
+              <span>TPS Camera Distance</span>
+              <input id="setting-tps-distance" type="range" min="2.6" max="6.8" step="0.2" />
+            </label>
+            <label class="setting-row">
+              <span>Master Volume</span>
+              <input id="setting-volume" type="range" min="0" max="1" step="0.05" />
+            </label>
+            <label class="setting-row">
+              <span>Mute All Audio</span>
+              <input id="setting-muted" type="checkbox" />
+            </label>
+            <label class="setting-row">
+              <span>Auto-Loot Pickups</span>
+              <input id="setting-autoloot" type="checkbox" checked />
+            </label>
+            <label class="setting-row">
+              <span>Touch Controls HUD</span>
+              <select id="setting-touch-hud" class="setting-select">
+                <option value="auto">AUTO</option>
+                <option value="on">ALWAYS ON</option>
+                <option value="off">OFF</option>
+              </select>
+            </label>
+          </div>
+          <div class="menu-actions" style="margin-top: 18px;">
+            <button id="btn-settings-close" class="btn btn-primary" type="button">SAVE &amp; CLOSE</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="screen-pause" class="overlay-screen">
+        <div class="panel panel-compact">
+          <div class="brand-tag">SIMULATION PAUSED</div>
+          <h2 class="section-title">PAUSED</h2>
+          <div class="menu-actions">
+            <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
+            <button id="btn-pause-settings" class="btn btn-secondary" type="button">SETTINGS</button>
+            <button id="btn-restart" class="btn btn-secondary" type="button">RESTART MATCH</button>
+            <button id="btn-quit-menu" class="btn btn-ghost" type="button">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Results Overlay -->
+      <div id="screen-results" class="overlay-screen">
+        <div class="panel panel-menu">
+          <div id="results-tag" class="brand-tag">MATCH COMPLETE</div>
+          <h1 id="results-title" class="brand-title">#1 VICTORY ROYALE</h1>
+          <p id="results-subtitle" class="menu-subtitle">Last survivor on Veyron Island.</p>
+          <div class="results-grid">
+            <div class="result-stat">
+              <span class="stat-label">RANK</span>
+              <span id="stat-rank" class="stat-value">#1 / 8</span>
+            </div>
+            <div class="result-stat">
+              <span class="stat-label">ELIMINATIONS</span>
+              <span id="stat-kills" class="stat-value">0</span>
+            </div>
+            <div class="result-stat">
+              <span class="stat-label">DAMAGE</span>
+              <span id="stat-damage" class="stat-value">0</span>
+            </div>
+            <div class="result-stat">
+              <span class="stat-label">SURVIVED</span>
+              <span id="stat-time" class="stat-value">0:00</span>
+            </div>
+          </div>
+          <div class="menu-actions" style="margin-top: 18px;">
+            <button id="btn-play-again" class="btn btn-primary" type="button">PLAY AGAIN</button>
+            <button id="btn-results-menu" class="btn btn-secondary" type="button">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Error Banner -->
+      <div id="screen-error" class="overlay-screen">
+        <div class="panel panel-error">
+          <div class="brand-tag">CRITICAL ERROR</div>
+          <h2 class="section-title">INITIALIZATION FAILED</h2>
+          <p id="error-message" class="error-text"></p>
+          <button id="btn-reload" class="btn btn-primary" type="button">RELOAD</button>
+        </div>
+      </div>
+
+      <!-- Gameplay HUD -->
+      <div id="hud" class="hud hidden">
+        <div id="damage-vignette" class="damage-vignette"></div>
+        <div id="storm-vignette" class="storm-vignette"></div>
+
+        <!-- Top Left: Minimap & Zone Info -->
+        <div class="hud-top-left">
+          <div class="minimap-frame">
+            <canvas id="minimap-canvas" width="136" height="136"></canvas>
+          </div>
+          <div id="zone-banner" class="zone-chip">
+            <span id="zone-status">ZONE</span>
+            <span id="zone-timer">0:18</span>
+          </div>
+        </div>
+
+        <!-- Top Right: Match Counters & Pause -->
+        <div class="hud-top-right">
+          <div class="hud-chip">
+            <span class="chip-label">ALIVE</span>
+            <span id="hud-alive" class="chip-value">8/8</span>
+          </div>
+          <div class="hud-chip">
+            <span class="chip-label">KILLS</span>
+            <span id="hud-kills" class="chip-value">0</span>
+          </div>
+          <div class="hud-chip hud-hide-xs">
+            <span class="chip-label">STATE</span>
+            <span id="hud-move-status" class="chip-value">IDLE</span>
+          </div>
+          <div class="hud-chip hud-hide-xs">
+            <span class="chip-label">CAM</span>
+            <span id="hud-camera" class="chip-value">TPS</span>
+          </div>
+          <div class="hud-chip hud-hide-xs">
+            <span class="chip-label">FPS</span>
+            <span id="hud-fps" class="chip-value">60</span>
+          </div>
+          <button id="btn-hud-mute" class="hud-pause-btn hud-icon-btn" type="button" aria-label="Toggle Mute">VOL</button>
+          <button id="btn-hud-pause" class="hud-pause-btn" type="button" aria-label="Pause Game">II</button>
+        </div>
+
+        <!-- Kill Feed -->
+        <div id="killfeed" class="killfeed"></div>
+
+        <!-- Center Prompts & Crosshair -->
+        <div id="deploy-banner" class="deploy-banner hidden">
+          PARACHUTE DEPLOYED &bull; STEER TO LAND &bull; SPACE TO CUT CHUTE NEAR GROUND
+        </div>
+
+        <div id="elim-toast" class="elim-toast hidden">ELIMINATED OPPONENT</div>
+
+        <div id="crosshair" class="crosshair" aria-hidden="true">
+          <span class="ch-tick ch-top"></span>
+          <span class="ch-tick ch-bottom"></span>
+          <span class="ch-tick ch-left"></span>
+          <span class="ch-tick ch-right"></span>
+          <span id="hitmarker" class="hitmarker"></span>
+        </div>
+
+        <div id="action-progress" class="action-progress hidden">
+          <span id="action-progress-label">RELOADING...</span>
+          <div class="action-track"><div id="action-progress-fill" class="action-fill"></div></div>
+        </div>
+
+        <button id="loot-prompt" class="loot-prompt hidden" type="button">[E] PICK UP</button>
+
+        <!-- Bottom Loadout, Health & Shield -->
+        <div class="hud-bottom-dock">
+          <div class="consumables-row">
+            <button id="btn-use-medkit" class="consumable-btn" type="button">
+              <span class="cons-key">H</span> MED <strong id="hud-medkits">1</strong>
+            </button>
+            <button id="btn-use-shield" class="consumable-btn" type="button">
+              <span class="cons-key">G</span> SHLD <strong id="hud-shields">1</strong>
+            </button>
+          </div>
+
+          <div class="vitals-box">
+            <div class="bar-row">
+              <span class="bar-label">SHLD</span>
+              <div class="bar-track"><div id="bar-shield" class="bar-fill bar-shield"></div></div>
+              <span id="val-shield" class="bar-num">0</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-label">HP</span>
+              <div class="bar-track"><div id="bar-health" class="bar-fill bar-health"></div></div>
+              <span id="val-health" class="bar-num">100</span>
+            </div>
+          </div>
+
+          <div class="weapons-row">
+            <button id="slot-btn-0" class="weapon-slot active" type="button">
+              <span class="slot-idx">1</span>
+              <span id="slot-name-0" class="slot-name">K9-TAC</span>
+              <span id="slot-ammo-0" class="slot-ammo">35/105</span>
+            </button>
+            <button id="slot-btn-1" class="weapon-slot" type="button">
+              <span class="slot-idx">2</span>
+              <span id="slot-name-1" class="slot-name">EMPTY</span>
+              <span id="slot-ammo-1" class="slot-ammo">--</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="hud-pointer-hint" class="pointer-hint">
+          Click viewport to lock mouse (LMB Fire / RMB Aim) &bull; F Fire &bull; R Reload &bull; V Cam &bull; ESC Pause
+        </div>
+
+        <!-- Mobile Touch Controls -->
+        <div id="touch-controls" class="touch-controls hidden">
+          <div id="joystick-zone" class="joystick-zone">
+            <div id="joystick-base" class="joystick-base">
+              <div id="joystick-knob" class="joystick-knob"></div>
+            </div>
+          </div>
+
+          <div id="camera-drag-zone" class="camera-drag-zone"></div>
+
+          <div class="touch-actions">
+            <button id="btn-touch-cam" class="touch-btn touch-btn-xs" type="button">CAM</button>
+            <button id="btn-touch-reload" class="touch-btn touch-btn-xs" type="button">RLD</button>
+            <button id="btn-touch-aim" class="touch-btn touch-btn-sm" type="button">AIM</button>
+            <button id="btn-touch-sprint" class="touch-btn touch-btn-sm" type="button">RUN</button>
+            <button id="btn-touch-jump" class="touch-btn touch-btn-sm" type="button">JMP</button>
+            <button id="btn-touch-fire" class="touch-btn touch-btn-fire" type="button">FIRE</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,522 @@
+import * as THREE from 'three';
+import {
+  ISLAND_CONFIG,
+  getRoadFactor,
+  getTerrainHeight,
+  getTerrainSlope,
+  seededRandom,
+} from './TerrainNoise.js';
+
+/**
+ * Builds and manages VEYRON ISLAND: terrain, ocean water, roads,
+ * instanced vegetation and rocks, low-poly compounds, and matching Rapier colliders.
+ */
+export class EnvironmentManager {
+  constructor(sceneManager, physicsManager, quality) {
+    this.sceneManager = sceneManager;
+    this.physicsManager = physicsManager;
+    this.quality = quality;
+
+    this._root = new THREE.Group();
+    this._root.name = 'VeyronIsland';
+    this._waterMesh = null;
+    this._buildingObstructions = [];
+  }
+
+  build() {
+    this._buildingObstructions = [];
+    this.sceneManager.addWorldObject(this._root);
+
+    this._buildTerrain();
+    this._buildWater();
+    this._buildCompounds();
+    this._buildInstancedTrees();
+    this._buildInstancedRocks();
+    this.physicsManager.commitWorld();
+  }
+
+  _buildTerrain() {
+    const { size, segments } = ISLAND_CONFIG;
+    const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
+    geometry.rotateX(-Math.PI / 2);
+
+    const posAttr = geometry.attributes.position;
+    const vertexCount = posAttr.count;
+    const colors = new Float32Array(vertexCount * 3);
+
+    const colDeepSand = new THREE.Color(0xc2a775);
+    const colBeach = new THREE.Color(0xe2ca94);
+    const colRoad = new THREE.Color(0x6b655e);
+    const colGrassLow = new THREE.Color(0x4c7c3e);
+    const colGrassHigh = new THREE.Color(0x618a43);
+    const colRock = new THREE.Color(0x70767d);
+    const tmpColor = new THREE.Color();
+
+    for (let i = 0; i < vertexCount; i += 1) {
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      const y = getTerrainHeight(x, z);
+      posAttr.setY(i, y);
+
+      const slope = getTerrainSlope(x, z);
+      const road = getRoadFactor(x, z);
+
+      if (y < -0.5) {
+        tmpColor.copy(colDeepSand);
+      } else if (y < 1.8) {
+        tmpColor.copy(colBeach).lerp(colGrassLow, Math.max(0, (y - 1.0) / 0.8));
+      } else if (slope > 0.42 || y > 18.5) {
+        tmpColor.copy(colRock);
+      } else {
+        const elevT = Math.min(1, Math.max(0, (y - 2) / 14));
+        tmpColor.copy(colGrassLow).lerp(colGrassHigh, elevT);
+      }
+
+      if (road > 0.05 && y > 0.9 && slope < 0.45) {
+        tmpColor.lerp(colRoad, road * 0.85);
+      }
+
+      colors[i * 3] = tmpColor.r;
+      colors[i * 3 + 1] = tmpColor.g;
+      colors[i * 3 + 2] = tmpColor.b;
+    }
+
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.computeVertexNormals();
+
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.02,
+      flatShading: true,
+    });
+
+    const terrainMesh = new THREE.Mesh(geometry, material);
+    terrainMesh.receiveShadow = true;
+    terrainMesh.castShadow = false;
+    terrainMesh.name = 'VeyronTerrain';
+    this._root.add(terrainMesh);
+
+    // Rapier Heightfield (column-major: index = col * (nrows + 1) + row)
+    const nrows = segments;
+    const ncols = segments;
+    const heights = new Float32Array((nrows + 1) * (ncols + 1));
+    const half = size * 0.5;
+
+    for (let col = 0; col <= ncols; col += 1) {
+      const x = -half + (col / ncols) * size;
+      for (let row = 0; row <= nrows; row += 1) {
+        const z = -half + (row / nrows) * size;
+        heights[col * (nrows + 1) + row] = getTerrainHeight(x, z);
+      }
+    }
+
+    this.physicsManager.createHeightfieldCollider(nrows, ncols, heights, {
+      x: size,
+      y: 1,
+      z: size,
+    });
+  }
+
+  _buildWater() {
+    const waterGeo = new THREE.PlaneGeometry(1400, 1400, 32, 32);
+    waterGeo.rotateX(-Math.PI / 2);
+
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x1d6f96,
+      roughness: 0.25,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.86,
+      flatShading: true,
+    });
+
+    const water = new THREE.Mesh(waterGeo, waterMat);
+    water.position.y = ISLAND_CONFIG.waterLevel;
+    water.receiveShadow = true;
+    water.name = 'VeyronOcean';
+    this._root.add(water);
+    this._waterMesh = water;
+  }
+
+  _buildCompounds() {
+    const matConcrete = new THREE.MeshStandardMaterial({
+      color: 0x9aa3ad,
+      roughness: 0.88,
+      flatShading: true,
+    });
+    const matDarkSteel = new THREE.MeshStandardMaterial({
+      color: 0x3b4859,
+      roughness: 0.65,
+      metalness: 0.25,
+      flatShading: true,
+    });
+    const matAccentOrange = new THREE.MeshStandardMaterial({
+      color: 0xd97724,
+      roughness: 0.72,
+      flatShading: true,
+    });
+    const matWood = new THREE.MeshStandardMaterial({
+      color: 0x8b5e3c,
+      roughness: 0.85,
+      flatShading: true,
+    });
+
+    // Helper to add a box mesh + matching static Rapier cuboid collider
+    const addBox = (parent, x, y, z, w, h, d, mat, yaw = 0) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = yaw;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+
+      this.physicsManager.createStaticCuboid(x, y, z, w * 0.5, h * 0.5, d * 0.5, yaw);
+      return mesh;
+    };
+
+    const compoundGroup = new THREE.Group();
+    compoundGroup.name = 'TacticalCompounds';
+    this._root.add(compoundGroup);
+
+    // 1. Central Outpost (near spawn clearing: center at x=0, z=10, ground y=7.2)
+    {
+      const gx = 0;
+      const gz = 10;
+      const gy = getTerrainHeight(gx, gz);
+      this._buildingObstructions.push({ x: gx, z: gz, r: 14 });
+
+      // Concrete foundation pad
+      addBox(compoundGroup, gx, gy + 0.15, gz, 12, 0.3, 10, matConcrete);
+      // Corner pillars
+      addBox(compoundGroup, gx - 5.2, gy + 2.0, gz - 4.2, 0.8, 3.6, 0.8, matDarkSteel);
+      addBox(compoundGroup, gx + 5.2, gy + 2.0, gz - 4.2, 0.8, 3.6, 0.8, matDarkSteel);
+      addBox(compoundGroup, gx - 5.2, gy + 2.0, gz + 4.2, 0.8, 3.6, 0.8, matDarkSteel);
+      addBox(compoundGroup, gx + 5.2, gy + 2.0, gz + 4.2, 0.8, 3.6, 0.8, matDarkSteel);
+      // Back & side tactical walls (open front doorway toward spawn!)
+      addBox(compoundGroup, gx, gy + 1.8, gz - 4.4, 9.6, 3.2, 0.5, matConcrete);
+      addBox(compoundGroup, gx - 5.4, gy + 1.4, gz, 0.5, 2.4, 7.6, matConcrete);
+      addBox(compoundGroup, gx + 5.4, gy + 1.4, gz, 0.5, 2.4, 7.6, matConcrete);
+      // Roof deck
+      addBox(compoundGroup, gx, gy + 3.9, gz, 12.6, 0.4, 10.6, matDarkSteel);
+      // Stepped ramp up to roof deck on east side
+      for (let s = 0; s < 8; s += 1) {
+        const stepY = gy + 0.3 + s * 0.46;
+        const stepX = gx + 9.2 - s * 0.55;
+        addBox(compoundGroup, stepX, stepY, gz + 3.2, 0.65, 0.46, 2.2, matAccentOrange);
+      }
+      // Cover crates in courtyard
+      addBox(compoundGroup, gx - 2.4, gy + 0.85, gz + 1.2, 1.3, 1.1, 1.3, matAccentOrange, 0.2);
+      addBox(compoundGroup, gx + 2.5, gy + 0.75, gz - 1.5, 1.4, 0.9, 1.1, matWood, -0.35);
+    }
+
+    // 2. East Warehouse (x=56, z=-8, ground y=5.8)
+    {
+      const gx = 56;
+      const gz = -8;
+      const gy = getTerrainHeight(gx, gz);
+      this._buildingObstructions.push({ x: gx, z: gz, r: 15 });
+
+      addBox(compoundGroup, gx, gy + 0.2, gz, 14, 0.4, 18, matConcrete);
+      // Side walls
+      addBox(compoundGroup, gx - 6.6, gy + 2.6, gz, 0.6, 4.4, 17.6, matDarkSteel);
+      addBox(compoundGroup, gx + 6.6, gy + 2.6, gz, 0.6, 4.4, 17.6, matDarkSteel);
+      // Rear wall with side entrance gap
+      addBox(compoundGroup, gx - 3.6, gy + 2.6, gz - 8.6, 5.4, 4.4, 0.6, matDarkSteel);
+      addBox(compoundGroup, gx + 3.6, gy + 2.6, gz - 8.6, 5.4, 4.4, 0.6, matDarkSteel);
+      // Roof
+      addBox(compoundGroup, gx, gy + 5.0, gz, 14.8, 0.5, 18.8, matAccentOrange);
+      // Shipping containers inside/outside
+      addBox(compoundGroup, gx - 2.8, gy + 1.55, gz - 2.5, 2.5, 2.3, 5.4, matAccentOrange);
+      addBox(compoundGroup, gx + 3.0, gy + 1.55, gz + 3.0, 2.5, 2.3, 5.2, matWood, 0.15);
+    }
+
+    // 3. North Signal Watchtower (x=-38, z=-60, ground y=10.6)
+    {
+      const gx = -38;
+      const gz = -60;
+      const gy = getTerrainHeight(gx, gz);
+      this._buildingObstructions.push({ x: gx, z: gz, r: 12 });
+
+      addBox(compoundGroup, gx, gy + 0.2, gz, 9, 0.4, 9, matConcrete);
+      // 4 tall tower legs
+      addBox(compoundGroup, gx - 2.4, gy + 3.2, gz - 2.4, 0.6, 5.8, 0.6, matDarkSteel);
+      addBox(compoundGroup, gx + 2.4, gy + 3.2, gz - 2.4, 0.6, 5.8, 0.6, matDarkSteel);
+      addBox(compoundGroup, gx - 2.4, gy + 3.2, gz + 2.4, 0.6, 5.8, 0.6, matDarkSteel);
+      addBox(compoundGroup, gx + 2.4, gy + 3.2, gz + 2.4, 0.6, 5.8, 0.6, matDarkSteel);
+      // Elevated platform
+      addBox(compoundGroup, gx, gy + 6.2, gz, 6.4, 0.4, 6.4, matWood);
+      // Parapet rails (low cover walls)
+      addBox(compoundGroup, gx, gy + 6.9, gz - 3.0, 6.4, 1.0, 0.3, matDarkSteel);
+      addBox(compoundGroup, gx - 3.0, gy + 6.9, gz, 0.3, 1.0, 6.0, matDarkSteel);
+      addBox(compoundGroup, gx + 3.0, gy + 6.9, gz, 0.3, 1.0, 6.0, matDarkSteel);
+      // Roof canopy + antenna spire
+      addBox(compoundGroup, gx, gy + 9.4, gz, 6.8, 0.35, 6.8, matAccentOrange);
+      addBox(compoundGroup, gx, gy + 12.2, gz, 0.25, 5.2, 0.25, matDarkSteel);
+      // Climbable steps to platform
+      for (let s = 0; s < 13; s += 1) {
+        addBox(
+          compoundGroup,
+          gx + 6.2 - s * 0.45,
+          gy + 0.4 + s * 0.46,
+          gz + 1.8,
+          0.55,
+          0.42,
+          1.8,
+          matWood
+        );
+      }
+    }
+
+    // 4. West Bunker (x=-72, z=34, ground y=6.4)
+    {
+      const gx = -72;
+      const gz = 34;
+      const gy = getTerrainHeight(gx, gz);
+      this._buildingObstructions.push({ x: gx, z: gz, r: 12 });
+
+      addBox(compoundGroup, gx, gy + 0.2, gz, 10, 0.4, 10, matConcrete);
+      addBox(compoundGroup, gx, gy + 1.6, gz - 4.4, 9.2, 2.6, 0.8, matConcrete);
+      addBox(compoundGroup, gx - 4.4, gy + 1.6, gz, 0.8, 2.6, 8.8, matConcrete);
+      addBox(compoundGroup, gx + 4.4, gy + 1.6, gz, 0.8, 2.6, 8.8, matConcrete);
+      addBox(compoundGroup, gx, gy + 3.2, gz, 10.6, 0.7, 10.6, matConcrete);
+      addBox(compoundGroup, gx + 5.8, gy + 0.7, gz + 3.2, 1.4, 1.0, 2.4, matWood, 0.25);
+    }
+
+    // 5. South Harbor Dock extending into Veyron Bay (x=12, z=92..118)
+    {
+      const gx = 12;
+      const gy = 1.6;
+      this._buildingObstructions.push({ x: gx, z: 102, r: 14 });
+
+      // Wooden pier deck
+      addBox(compoundGroup, gx, gy, 103, 4.4, 0.35, 24, matWood);
+      // Dock pilings
+      for (let pz = 93; pz <= 114; pz += 5) {
+        addBox(compoundGroup, gx - 1.9, gy - 1.0, pz, 0.45, 2.4, 0.45, matDarkSteel);
+        addBox(compoundGroup, gx + 1.9, gy - 1.0, pz, 0.45, 2.4, 0.45, matDarkSteel);
+      }
+      // Small harbor shed at dock entrance
+      const shedY = getTerrainHeight(gx - 5.5, 90);
+      addBox(compoundGroup, gx - 5.5, shedY + 1.4, 90, 4.8, 2.6, 4.8, matWood);
+      addBox(compoundGroup, gx - 5.5, shedY + 2.9, 90, 5.4, 0.4, 5.4, matAccentOrange);
+    }
+  }
+
+  _buildInstancedTrees() {
+    const rand = seededRandom(20261225);
+    const pineTransforms = [];
+    const palmTransforms = [];
+
+    const maxAttempts = 950;
+    for (let i = 0; i < maxAttempts && pineTransforms.length + palmTransforms.length < 210; i += 1) {
+      const x = (rand() * 2 - 1) * 145;
+      const z = (rand() * 2 - 1) * 145;
+      const y = getTerrainHeight(x, z);
+      const slope = getTerrainSlope(x, z);
+      const road = getRoadFactor(x, z);
+
+      if (y < 0.7 || slope > 0.42 || road > 0.25) continue;
+
+      let blocked = false;
+      for (let b = 0; b < this._buildingObstructions.length; b += 1) {
+        const ob = this._buildingObstructions[b];
+        if (Math.hypot(x - ob.x, z - ob.z) < ob.r) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+
+      const scale = 0.85 + rand() * 0.65;
+      const rotY = rand() * Math.PI * 2;
+
+      if (y < 2.6) {
+        palmTransforms.push({ x, y, z, scale, rotY });
+      } else {
+        pineTransforms.push({ x, y, z, scale, rotY });
+      }
+    }
+
+    const dummy = new THREE.Object3D();
+
+    // Pine Trees (Instanced trunks + 2 foliage cones)
+    if (pineTransforms.length > 0) {
+      const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 6);
+      const trunkMat = new THREE.MeshStandardMaterial({
+        color: 0x5c4028,
+        roughness: 0.95,
+        flatShading: true,
+      });
+      const coneLowGeo = new THREE.ConeGeometry(1.7, 3.2, 6);
+      const coneHighGeo = new THREE.ConeGeometry(1.25, 2.6, 6);
+      const foliageMat = new THREE.MeshStandardMaterial({
+        color: 0x2f6336,
+        roughness: 0.88,
+        flatShading: true,
+      });
+
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pineTransforms.length);
+      const conesLow = new THREE.InstancedMesh(coneLowGeo, foliageMat, pineTransforms.length);
+      const conesHigh = new THREE.InstancedMesh(coneHighGeo, foliageMat, pineTransforms.length);
+
+      trunks.castShadow = true;
+      trunks.receiveShadow = true;
+      conesLow.castShadow = true;
+      conesLow.receiveShadow = true;
+      conesHigh.castShadow = true;
+
+      for (let i = 0; i < pineTransforms.length; i += 1) {
+        const t = pineTransforms[i];
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.setScalar(t.scale);
+
+        dummy.position.set(t.x, t.y + 1.2 * t.scale, t.z);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x, t.y + 3.2 * t.scale, t.z);
+        dummy.updateMatrix();
+        conesLow.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x, t.y + 4.9 * t.scale, t.z);
+        dummy.updateMatrix();
+        conesHigh.setMatrixAt(i, dummy.matrix);
+
+        this.physicsManager.createStaticCylinder(
+          t.x,
+          t.y + 1.4 * t.scale,
+          t.z,
+          1.4 * t.scale,
+          0.35 * t.scale
+        );
+      }
+
+      this._root.add(trunks, conesLow, conesHigh);
+    }
+
+    // Coastal Palm Trees
+    if (palmTransforms.length > 0) {
+      const palmTrunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 4.2, 6);
+      const palmTrunkMat = new THREE.MeshStandardMaterial({
+        color: 0x7b5d40,
+        roughness: 0.92,
+        flatShading: true,
+      });
+      const palmCrownGeo = new THREE.ConeGeometry(2.2, 1.3, 6);
+      const palmCrownMat = new THREE.MeshStandardMaterial({
+        color: 0x4b8f3c,
+        roughness: 0.85,
+        flatShading: true,
+      });
+
+      const trunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmTransforms.length);
+      const crowns = new THREE.InstancedMesh(palmCrownGeo, palmCrownMat, palmTransforms.length);
+      trunks.castShadow = true;
+      crowns.castShadow = true;
+
+      for (let i = 0; i < palmTransforms.length; i += 1) {
+        const t = palmTransforms[i];
+        dummy.rotation.set(0.08, t.rotY, 0.05);
+        dummy.scale.setScalar(t.scale);
+        dummy.position.set(t.x, t.y + 2.0 * t.scale, t.z);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.position.set(t.x + 0.15 * t.scale, t.y + 4.2 * t.scale, t.z);
+        dummy.updateMatrix();
+        crowns.setMatrixAt(i, dummy.matrix);
+
+        this.physicsManager.createStaticCylinder(
+          t.x,
+          t.y + 2.0 * t.scale,
+          t.z,
+          2.0 * t.scale,
+          0.32 * t.scale
+        );
+      }
+
+      this._root.add(trunks, crowns);
+    }
+  }
+
+  _buildInstancedRocks() {
+    const rand = seededRandom(88421);
+    const rocks = [];
+
+    for (let i = 0; i < 450 && rocks.length < 95; i += 1) {
+      const x = (rand() * 2 - 1) * 148;
+      const z = (rand() * 2 - 1) * 148;
+      const y = getTerrainHeight(x, z);
+      const road = getRoadFactor(x, z);
+
+      if (y < 0.2 || road > 0.2) continue;
+
+      let blocked = false;
+      for (let b = 0; b < this._buildingObstructions.length; b += 1) {
+        const ob = this._buildingObstructions[b];
+        if (Math.hypot(x - ob.x, z - ob.z) < ob.r) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+
+      const radius = 0.7 + rand() * 1.6;
+      rocks.push({
+        x,
+        y: y + radius * 0.35,
+        z,
+        radius,
+        sx: radius * (0.85 + rand() * 0.4),
+        sy: radius * (0.65 + rand() * 0.45),
+        sz: radius * (0.85 + rand() * 0.4),
+        rx: rand() * Math.PI,
+        ry: rand() * Math.PI,
+      });
+    }
+
+    if (rocks.length === 0) return;
+
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0x6f7780,
+      roughness: 0.94,
+      flatShading: true,
+    });
+
+    const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, rocks.length);
+    rockMesh.castShadow = true;
+    rockMesh.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < rocks.length; i += 1) {
+      const r = rocks[i];
+      dummy.position.set(r.x, r.y, r.z);
+      dummy.rotation.set(r.rx, r.ry, 0);
+      dummy.scale.set(r.sx, r.sy, r.sz);
+      dummy.updateMatrix();
+      rockMesh.setMatrixAt(i, dummy.matrix);
+
+      this.physicsManager.createStaticBall(r.x, r.y, r.z, r.radius * 0.88);
+    }
+
+    this._root.add(rockMesh);
+  }
+
+  update(elapsedTime) {
+    if (this._waterMesh) {
+      this._waterMesh.position.y =
+        ISLAND_CONFIG.waterLevel + Math.sin(elapsedTime * 1.35) * 0.08;
+    }
+  }
+
+  dispose() {
+    this._waterMesh = null;
+    this._buildingObstructions = [];
+    if (this._root.parent) {
+      this._root.parent.remove(this._root);
+    }
+  }
+}

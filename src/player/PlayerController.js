@@ -1,0 +1,593 @@
+import * as THREE from 'three';
+import { ISLAND_CONFIG, getTerrainHeight } from '../world/TerrainNoise.js';
+import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
+import { LootType } from '../world/LootManager.js';
+
+const CAPSULE_RADIUS = 0.4;
+const CAPSULE_HALF_HEIGHT = 0.55;
+const CAPSULE_CENTER_TO_FEET = CAPSULE_RADIUS + CAPSULE_HALF_HEIGHT;
+
+/**
+ * Playable 3D character with Rapier KinematicCharacterController,
+ * Battle Royale health/shield, 2-slot weapon loadout, parachute deployment,
+ * and state preservation across FPS/TPS camera switches.
+ */
+export class PlayerController {
+  constructor(sceneManager, physicsManager) {
+    this.sceneManager = sceneManager;
+    this.physicsManager = physicsManager;
+
+    this.walkSpeed = 6.5;
+    this.sprintSpeed = 10.5;
+    this.jumpSpeed = 8.8;
+    this.gravity = -22.0;
+
+    this.position = new THREE.Vector3();
+    this.velocity = new THREE.Vector3();
+    this.isGrounded = false;
+    this.isSprinting = false;
+    this.isFirstPerson = false;
+    this.isDeploying = false;
+    this.isAiming = false;
+
+    // Combat & BR stats
+    this.alive = true;
+    this.callsign = 'YOU';
+    this.health = 100;
+    this.maxHealth = 100;
+    this.shield = 0;
+    this.maxShield = 100;
+    this.medkits = 1;
+    this.shields = 1;
+    this.slots = [createWeaponInstance('SMG'), null];
+    this.activeSlot = 0;
+
+    this.fireCooldown = 0;
+    this.reloadTimer = 0;
+    this.healTimer = 0;
+    this.healingType = null; // 'MEDKIT' | 'SHIELD' | null
+
+    this.kills = 0;
+    this.damageDealt = 0;
+    this.shotsFired = 0;
+    this.shotsHit = 0;
+
+    this._coyoteTimer = 0;
+    this._jumpBufferTimer = 0;
+    this._animPhase = 0;
+    this._characterYaw = 0;
+    this._recoilAnim = 0;
+
+    this._body = null;
+    this._collider = null;
+    this._controller = null;
+
+    this._root = new THREE.Group();
+    this._root.name = 'PlayerCharacter';
+    this._chuteGroup = null;
+    this._tpsGunMesh = null;
+    this._parts = {};
+
+    // Pre-allocated scratch structures
+    this._desiredDelta = { x: 0, y: 0, z: 0 };
+    this._nextPos = { x: 0, y: 0, z: 0 };
+    this._moveDir = new THREE.Vector3();
+    this._forward = new THREE.Vector3();
+    this._right = new THREE.Vector3();
+  }
+
+  spawn(x = ISLAND_CONFIG.spawnX, z = ISLAND_CONFIG.spawnZ, options = {}) {
+    const startAltitude = options.deployFromSky ? options.altitude || 72 : null;
+    const groundY = getTerrainHeight(x, z);
+    const feetY = startAltitude !== null ? Math.max(groundY + 12, startAltitude) : groundY + 0.35;
+    const centerY = feetY + CAPSULE_CENTER_TO_FEET;
+
+    const physicsHandle = this.physicsManager.createKinematicPlayer(
+      x,
+      centerY,
+      z,
+      CAPSULE_RADIUS,
+      CAPSULE_HALF_HEIGHT
+    );
+
+    this._body = physicsHandle.body;
+    this._collider = physicsHandle.collider;
+    this._controller = physicsHandle.controller;
+
+    this.position.set(x, feetY, z);
+    this.velocity.set(0, 0, 0);
+    this.isGrounded = false;
+    this.isSprinting = false;
+    this.isAiming = false;
+    this.isDeploying = Boolean(options.deployFromSky);
+
+    this.alive = true;
+    this.health = 100;
+    this.shield = 0;
+    this.medkits = 1;
+    this.shields = 1;
+    this.slots = [createWeaponInstance('SMG'), null];
+    this.activeSlot = 0;
+    this.fireCooldown = 0;
+    this.reloadTimer = 0;
+    this.healTimer = 0;
+    this.healingType = null;
+    this.kills = 0;
+    this.damageDealt = 0;
+    this.shotsFired = 0;
+    this.shotsHit = 0;
+
+    this._coyoteTimer = 0;
+    this._jumpBufferTimer = 0;
+    this._characterYaw = Math.PI;
+    this._recoilAnim = 0;
+
+    this._buildCharacterMesh();
+    this.sceneManager.addWorldObject(this._root);
+    this.setFirstPerson(this.isFirstPerson);
+  }
+
+  _buildCharacterMesh() {
+    this._root.clear();
+
+    const matSuit = new THREE.MeshStandardMaterial({ color: 0x2c3b4d, roughness: 0.78, flatShading: true });
+    const matArmor = new THREE.MeshStandardMaterial({ color: 0x1d2530, roughness: 0.68, flatShading: true });
+    const matAccent = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55, flatShading: true });
+    const matSkin = new THREE.MeshStandardMaterial({ color: 0xdcb494, roughness: 0.85, flatShading: true });
+    const matHelmet = new THREE.MeshStandardMaterial({ color: 0x3b4d3b, roughness: 0.7, flatShading: true });
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 0.32), matSuit);
+    torso.position.y = 1.12;
+    torso.castShadow = true;
+    this._root.add(torso);
+
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.44, 0.36), matArmor);
+    vest.position.y = 1.16;
+    vest.castShadow = true;
+    this._root.add(vest);
+
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.2), matAccent);
+    pack.position.set(0, 1.18, 0.24);
+    pack.castShadow = true;
+    this._root.add(pack);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.62, 0);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), matSkin);
+    head.castShadow = true;
+    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.2, 0.39), matHelmet);
+    helmet.position.y = 0.12;
+    helmet.castShadow = true;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.06), matAccent);
+    visor.position.set(0, 0.04, -0.18);
+    headGroup.add(head, helmet, visor);
+    this._root.add(headGroup);
+
+    const makeLimb = (w, h, d, mat, px, py, offsetY) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(px, py, 0);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.y = offsetY;
+      mesh.castShadow = true;
+      pivot.add(mesh);
+      this._root.add(pivot);
+      return pivot;
+    };
+
+    this._parts.armL = makeLimb(0.18, 0.56, 0.18, matSuit, -0.39, 1.38, -0.24);
+    this._parts.armR = makeLimb(0.18, 0.56, 0.18, matSuit, 0.39, 1.38, -0.24);
+    this._parts.legL = makeLimb(0.22, 0.64, 0.22, matArmor, -0.15, 0.78, -0.32);
+    this._parts.legR = makeLimb(0.22, 0.64, 0.22, matArmor, 0.15, 0.78, -0.32);
+
+    // Held weapon mesh in TPS
+    const gunMat = new THREE.MeshStandardMaterial({ color: 0x18202c, roughness: 0.45, flatShading: true });
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.68), gunMat);
+    gun.position.set(0, -0.38, -0.3);
+    gun.castShadow = true;
+    this._parts.armR.add(gun);
+    this._tpsGunMesh = gun;
+
+    // Parachute canopy for aerial deployment
+    const chuteGroup = new THREE.Group();
+    const canopy = new THREE.Mesh(
+      new THREE.ConeGeometry(2.3, 1.15, 8),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.75, flatShading: true })
+    );
+    canopy.position.y = 3.8;
+    chuteGroup.add(canopy);
+    chuteGroup.visible = this.isDeploying;
+    this._root.add(chuteGroup);
+    this._chuteGroup = chuteGroup;
+
+    this._refreshWeaponAppearance();
+  }
+
+  _refreshWeaponAppearance() {
+    const w = this.activeWeapon;
+    if (!this._tpsGunMesh) return;
+    if (!w) {
+      this._tpsGunMesh.visible = false;
+      return;
+    }
+    this._tpsGunMesh.visible = true;
+    const def = WeaponDefs[w.id];
+    this._tpsGunMesh.material.color.setHex(def.bodyColor);
+    const lenScale = w.id === 'SNIPER' ? 1.45 : w.id === 'SHOTGUN' ? 1.15 : w.id === 'SMG' ? 0.8 : 1.05;
+    this._tpsGunMesh.scale.set(1, 1, lenScale);
+  }
+
+  get collider() {
+    return this._collider;
+  }
+
+  get colliderHandle() {
+    return this._collider ? this._collider.handle : null;
+  }
+
+  get activeWeapon() {
+    return this.slots[this.activeSlot] || null;
+  }
+
+  get horizontalSpeed() {
+    return Math.hypot(this.velocity.x, this.velocity.z);
+  }
+
+  setFirstPerson(isFirstPerson) {
+    this.isFirstPerson = isFirstPerson;
+    this._root.visible = !isFirstPerson && this.alive;
+  }
+
+  switchSlot(slotIndex) {
+    if (slotIndex < 0 || slotIndex > 1) return;
+    if (!this.slots[slotIndex] || this.activeSlot === slotIndex) return;
+    this.activeSlot = slotIndex;
+    this.reloadTimer = 0;
+    this._refreshWeaponAppearance();
+  }
+
+  toggleSlot() {
+    const other = this.activeSlot === 0 ? 1 : 0;
+    if (this.slots[other]) {
+      this.switchSlot(other);
+    }
+  }
+
+  startReload() {
+    const w = this.activeWeapon;
+    if (!w || this.reloadTimer > 0 || !this.alive || this.isDeploying) return false;
+    const def = WeaponDefs[w.id];
+    if (w.mag >= def.magSize || w.reserve <= 0) return false;
+    this.reloadTimer = def.reloadTime;
+    this.healingType = null;
+    this.healTimer = 0;
+    return true;
+  }
+
+  startHeal(type) {
+    if (!this.alive || this.isDeploying || this.healingType) return false;
+    if (type === 'MEDKIT') {
+      if (this.medkits <= 0 || this.health >= this.maxHealth) return false;
+      this.healingType = 'MEDKIT';
+      this.healTimer = 1.8;
+      this.reloadTimer = 0;
+      return true;
+    }
+    if (type === 'SHIELD') {
+      if (this.shields <= 0 || this.shield >= this.maxShield) return false;
+      this.healingType = 'SHIELD';
+      this.healTimer = 1.4;
+      this.reloadTimer = 0;
+      return true;
+    }
+    return false;
+  }
+
+  collectPickup(item, audioManager) {
+    if (!item) return false;
+
+    if (item.type === LootType.MEDKIT) {
+      if (this.medkits >= 4) return false;
+      this.medkits += 1;
+      audioManager?.playPickup();
+      return true;
+    }
+
+    if (item.type === LootType.SHIELD) {
+      if (this.shields >= 4) return false;
+      this.shields += 1;
+      audioManager?.playPickup();
+      return true;
+    }
+
+    if (item.type === LootType.AMMO) {
+      let added = false;
+      for (const s of this.slots) {
+        if (s) {
+          s.reserve += WeaponDefs[s.id].magSize * 2;
+          added = true;
+        }
+      }
+      if (added) audioManager?.playPickup();
+      return added;
+    }
+
+    if (item.type === LootType.WEAPON) {
+      const fresh = createWeaponInstance(item.weaponId);
+      // If we already carry this weapon, add ammo instead of wasting slot
+      const existingIdx = this.slots.findIndex((s) => s && s.id === fresh.id);
+      if (existingIdx !== -1) {
+        this.slots[existingIdx].reserve += WeaponDefs[fresh.id].magSize;
+        audioManager?.playPickup();
+        return true;
+      }
+
+      if (!this.slots[0]) {
+        this.slots[0] = fresh;
+        this.activeSlot = 0;
+      } else if (!this.slots[1]) {
+        this.slots[1] = fresh;
+        this.activeSlot = 1;
+      } else {
+        this.slots[this.activeSlot] = fresh;
+      }
+      this.reloadTimer = 0;
+      this._refreshWeaponAppearance();
+      audioManager?.playPickup();
+      return true;
+    }
+
+    return false;
+  }
+
+  takeDamage(amount) {
+    if (!this.alive) return { hit: false, shieldBroken: false, eliminated: false };
+    let remaining = amount;
+    let shieldBroken = false;
+
+    if (this.shield > 0) {
+      const absorbed = Math.min(this.shield, remaining);
+      this.shield -= absorbed;
+      remaining -= absorbed;
+      if (this.shield <= 0 && absorbed > 0) {
+        shieldBroken = true;
+      }
+    }
+
+    this.health = Math.max(0, this.health - remaining);
+    if (this.health <= 0) {
+      this.alive = false;
+      this._root.visible = false;
+      return { hit: true, shieldBroken, eliminated: true };
+    }
+    return { hit: true, shieldBroken, eliminated: false };
+  }
+
+  takeZoneDamage(amount) {
+    if (!this.alive) return false;
+    this.health = Math.max(0, this.health - amount);
+    if (this.health <= 0) {
+      this.alive = false;
+      this._root.visible = false;
+      return true;
+    }
+    return false;
+  }
+
+  fixedUpdate(dt, inputState, cameraYaw, onHealComplete = null, onLanded = null) {
+    if (!this._body || !this._collider || !this._controller || !this.alive) return;
+
+    if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+
+    // Reload progression
+    if (this.reloadTimer > 0) {
+      this.reloadTimer -= dt;
+      if (this.reloadTimer <= 0 && this.activeWeapon) {
+        this.reloadTimer = 0;
+        const w = this.activeWeapon;
+        const def = WeaponDefs[w.id];
+        const needed = def.magSize - w.mag;
+        const load = Math.min(needed, w.reserve);
+        w.mag += load;
+        w.reserve -= load;
+      }
+    }
+
+    // Heal progression
+    if (this.healingType) {
+      this.healTimer -= dt;
+      if (this.healTimer <= 0) {
+        if (this.healingType === 'MEDKIT' && this.medkits > 0) {
+          this.medkits -= 1;
+          this.health = Math.min(this.maxHealth, this.health + 50);
+        } else if (this.healingType === 'SHIELD' && this.shields > 0) {
+          this.shields -= 1;
+          this.shield = Math.min(this.maxShield, this.shield + 50);
+        }
+        this.healingType = null;
+        this.healTimer = 0;
+        onHealComplete?.();
+      }
+    }
+
+    const jumped = inputState.consumeJump();
+
+    // Camera-relative movement direction
+    this._forward.set(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
+    this._right.set(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
+
+    this._moveDir
+      .set(0, 0, 0)
+      .addScaledVector(this._right, inputState.moveX)
+      .addScaledVector(this._forward, inputState.moveY);
+
+    const hasMoveInput = this._moveDir.lengthSq() > 0.001;
+    if (hasMoveInput) {
+      this._moveDir.normalize();
+    }
+
+    // Parachute Deployment glide
+    if (this.isDeploying) {
+      const glideSpeed = 13.5;
+      this.velocity.x += (this._moveDir.x * glideSpeed - this.velocity.x) * Math.min(1, 4 * dt);
+      this.velocity.z += (this._moveDir.z * glideSpeed - this.velocity.z) * Math.min(1, 4 * dt);
+      this.velocity.y = -11.0;
+
+      const groundHere = getTerrainHeight(this.position.x, this.position.z);
+      if (jumped && this.position.y - groundHere < 16) {
+        this.isDeploying = false;
+        if (this._chuteGroup) this._chuteGroup.visible = false;
+        onLanded?.();
+      }
+
+      this._applyPhysicsMovement(dt);
+
+      if (this.isGrounded || this.position.y <= getTerrainHeight(this.position.x, this.position.z) + 0.45) {
+        this.isDeploying = false;
+        if (this._chuteGroup) this._chuteGroup.visible = false;
+        onLanded?.();
+      }
+      return;
+    }
+
+    if (jumped) {
+      this._jumpBufferTimer = 0.12;
+    } else if (this._jumpBufferTimer > 0) {
+      this._jumpBufferTimer = Math.max(0, this._jumpBufferTimer - dt);
+    }
+
+    this.isAiming = Boolean(inputState.adsHeld && this.activeWeapon && !this.isSprinting);
+    this.isSprinting = Boolean(inputState.sprint && hasMoveInput && !inputState.adsHeld);
+
+    let targetSpeed = 0;
+    if (hasMoveInput) {
+      if (this.healingType) {
+        targetSpeed = 3.2;
+      } else if (this.isAiming) {
+        targetSpeed = 4.2;
+      } else {
+        targetSpeed = this.isSprinting ? this.sprintSpeed : this.walkSpeed;
+      }
+    }
+
+    const accel = this.isGrounded ? 16 : 6.5;
+    const blend = Math.min(1, accel * dt);
+    this.velocity.x += (this._moveDir.x * targetSpeed - this.velocity.x) * blend;
+    this.velocity.z += (this._moveDir.z * targetSpeed - this.velocity.z) * blend;
+
+    if (this.isGrounded) {
+      this._coyoteTimer = 0.12;
+    } else if (this._coyoteTimer > 0) {
+      this._coyoteTimer = Math.max(0, this._coyoteTimer - dt);
+    }
+
+    if (this._jumpBufferTimer > 0 && this._coyoteTimer > 0) {
+      this.velocity.y = this.jumpSpeed;
+      this._jumpBufferTimer = 0;
+      this._coyoteTimer = 0;
+      this.isGrounded = false;
+    } else {
+      this.velocity.y = Math.max(-36, this.velocity.y + this.gravity * dt);
+    }
+
+    this._applyPhysicsMovement(dt);
+  }
+
+  _applyPhysicsMovement(dt) {
+    this._desiredDelta.x = this.velocity.x * dt;
+    this._desiredDelta.y = this.velocity.y * dt;
+    this._desiredDelta.z = this.velocity.z * dt;
+
+    this._controller.computeColliderMovement(this._collider, this._desiredDelta);
+    const resolved = this._controller.computedMovement();
+    this.isGrounded = this._controller.computedGrounded();
+
+    if (this.isGrounded && this.velocity.y < 0) {
+      this.velocity.y = -0.5;
+    }
+
+    const cur = this._body.translation();
+    const limit = ISLAND_CONFIG.size * 0.5 - 4;
+    this._nextPos.x = Math.max(-limit, Math.min(limit, cur.x + resolved.x));
+    this._nextPos.y = Math.max(-2.0, cur.y + resolved.y);
+    this._nextPos.z = Math.max(-limit, Math.min(limit, cur.z + resolved.z));
+
+    this._body.setNextKinematicTranslation(this._nextPos);
+    this.position.set(
+      this._nextPos.x,
+      this._nextPos.y - CAPSULE_CENTER_TO_FEET,
+      this._nextPos.z
+    );
+  }
+
+  updateVisuals(dt, cameraYaw) {
+    if (!this.alive) return;
+    this._root.position.copy(this.position);
+
+    const speed = this.horizontalSpeed;
+    if (this.isAiming || this.isFirstPerson) {
+      this._characterYaw = cameraYaw;
+    } else if (speed > 0.35 && !this.isDeploying) {
+      const targetYaw = Math.atan2(-this.velocity.x, -this.velocity.z);
+      let diff = targetYaw - this._characterYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this._characterYaw += diff * Math.min(1, 12 * dt);
+    } else if (this.isDeploying) {
+      this._characterYaw = cameraYaw;
+    }
+
+    this._root.rotation.y = this._characterYaw;
+    if (this._recoilAnim > 0) {
+      this._recoilAnim = Math.max(0, this._recoilAnim - dt * 6);
+    }
+
+    if (!this.isFirstPerson && this._parts.legL) {
+      if (this.isDeploying) {
+        this._parts.legL.rotation.x = 0.15;
+        this._parts.legR.rotation.x = -0.15;
+        this._parts.armL.rotation.x = -2.4;
+        this._parts.armR.rotation.x = -2.4;
+      } else if (this.isGrounded && speed > 0.4) {
+        const freq = this.isSprinting ? 13 : 9;
+        this._animPhase += dt * freq;
+        const swing = Math.sin(this._animPhase) * (this.isSprinting ? 0.72 : 0.48);
+        this._parts.legL.rotation.x = swing;
+        this._parts.legR.rotation.x = -swing;
+        this._parts.armL.rotation.x = -swing * 0.75;
+        this._parts.armR.rotation.x = this.isAiming ? -1.45 - this._recoilAnim : swing * 0.75;
+      } else if (!this.isGrounded) {
+        this._parts.legL.rotation.x = 0.25;
+        this._parts.legR.rotation.x = -0.25;
+        this._parts.armL.rotation.x = -0.4;
+        this._parts.armR.rotation.x = this.isAiming ? -1.45 - this._recoilAnim : -0.4;
+      } else {
+        const idleBlend = Math.min(1, 10 * dt);
+        this._parts.legL.rotation.x *= 1 - idleBlend;
+        this._parts.legR.rotation.x *= 1 - idleBlend;
+        this._parts.armL.rotation.x *= 1 - idleBlend;
+        this._parts.armR.rotation.x = this.isAiming
+          ? -1.45 - this._recoilAnim
+          : this._parts.armR.rotation.x * (1 - idleBlend);
+      }
+    }
+  }
+
+  triggerRecoilVisual() {
+    this._recoilAnim = 0.28;
+  }
+
+  dispose() {
+    if (this._controller) {
+      this.physicsManager.removeCharacterController(this._controller);
+      this._controller = null;
+    }
+    this._body = null;
+    this._collider = null;
+    this._chuteGroup = null;
+    this._tpsGunMesh = null;
+    this._parts = {};
+    if (this._root.parent) {
+      this._root.parent.remove(this._root);
+    }
+  }
+}

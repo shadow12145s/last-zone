@@ -1,0 +1,546 @@
+/**
+ * Cross-platform InputManager handling Desktop keyboard/mouse (Pointer Lock + drag fallback)
+ * and Mobile multi-touch virtual joystick, camera drag, fire, ADS, reload, heal, jump, sprint, and camera switch.
+ */
+export class InputManager {
+  constructor(canvas, uiElements) {
+    this.canvas = canvas;
+    this.ui = uiElements;
+
+    this.enabled = false;
+    this.moveX = 0;
+    this.moveY = 0;
+    this.sprint = false;
+    this.fireHeld = false;
+    this.fireJustPressed = false;
+    this.adsHeld = false;
+
+    this._keys = new Set();
+    this._jumpQueued = false;
+    this._reloadQueued = false;
+    this._interactQueued = false;
+    this._mobileSprintActive = false;
+
+    this._mouseLookX = 0;
+    this._mouseLookY = 0;
+    this._touchLookX = 0;
+    this._touchLookY = 0;
+
+    this._isMouseDragging = false;
+    this._lastMouseX = 0;
+    this._lastMouseY = 0;
+    this._wasPointerLocked = false;
+    this._ignorePointerUnlock = false;
+
+    this._joyTouchId = null;
+    this._joyOriginX = 0;
+    this._joyOriginY = 0;
+    this._joyX = 0;
+    this._joyY = 0;
+    this._joyMaxRadius = 42;
+
+    this._camTouchId = null;
+    this._camLastX = 0;
+    this._camLastY = 0;
+
+    this._callbacks = {};
+    this._listeners = [];
+    this._bindEvents();
+  }
+
+  setCallbacks(callbacks) {
+    this._callbacks = callbacks || {};
+  }
+
+  setEnabled(enabled) {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.resetInputs();
+    }
+  }
+
+  resetInputs() {
+    this._keys.clear();
+    this._jumpQueued = false;
+    this._reloadQueued = false;
+    this._interactQueued = false;
+    this._mobileSprintActive = false;
+    this.moveX = 0;
+    this.moveY = 0;
+    this.sprint = false;
+    this.fireHeld = false;
+    this.fireJustPressed = false;
+    this.adsHeld = false;
+    this._mouseLookX = 0;
+    this._mouseLookY = 0;
+    this._touchLookX = 0;
+    this._touchLookY = 0;
+    this._isMouseDragging = false;
+    this._joyTouchId = null;
+    this._camTouchId = null;
+    this._joyX = 0;
+    this._joyY = 0;
+    this._updateJoystickVisual(0, 0);
+    this.ui.touchSprintBtn?.classList.remove('active');
+    this.ui.touchAimBtn?.classList.remove('active');
+  }
+
+  requestPointerLock() {
+    if (document.pointerLockElement !== this.canvas && this.canvas.requestPointerLock) {
+      try {
+        const res = this.canvas.requestPointerLock();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      } catch {
+        // Drag fallback remains active
+      }
+    }
+  }
+
+  exitPointerLock() {
+    if (document.pointerLockElement === this.canvas && document.exitPointerLock) {
+      this._ignorePointerUnlock = true;
+      document.exitPointerLock();
+    }
+  }
+
+  consumeJump() {
+    if (this._jumpQueued) {
+      this._jumpQueued = false;
+      return true;
+    }
+    return false;
+  }
+
+  consumeReload() {
+    if (this._reloadQueued) {
+      this._reloadQueued = false;
+      return true;
+    }
+    return false;
+  }
+
+  consumeInteract() {
+    if (this._interactQueued) {
+      this._interactQueued = false;
+      return true;
+    }
+    return false;
+  }
+
+  consumeFireJustPressed() {
+    if (this.fireJustPressed) {
+      this.fireJustPressed = false;
+      return true;
+    }
+    return false;
+  }
+
+  consumeLookDeltas() {
+    const out = {
+      mouseX: this._mouseLookX,
+      mouseY: this._mouseLookY,
+      touchX: this._touchLookX,
+      touchY: this._touchLookY,
+    };
+    this._mouseLookX = 0;
+    this._mouseLookY = 0;
+    this._touchLookX = 0;
+    this._touchLookY = 0;
+    return out;
+  }
+
+  updateMovementVector() {
+    let kx = 0;
+    let ky = 0;
+
+    if (this._keys.has('KeyA') || this._keys.has('ArrowLeft')) kx -= 1;
+    if (this._keys.has('KeyD') || this._keys.has('ArrowRight')) kx += 1;
+    if (this._keys.has('KeyW') || this._keys.has('ArrowUp')) ky += 1;
+    if (this._keys.has('KeyS') || this._keys.has('ArrowDown')) ky -= 1;
+
+    if (kx !== 0 && ky !== 0) {
+      const inv = 1 / Math.SQRT2;
+      kx *= inv;
+      ky *= inv;
+    }
+
+    const combinedX = kx + this._joyX;
+    const combinedY = ky + this._joyY;
+    const mag = Math.hypot(combinedX, combinedY);
+
+    if (mag > 1) {
+      this.moveX = combinedX / mag;
+      this.moveY = combinedY / mag;
+    } else {
+      this.moveX = combinedX;
+      this.moveY = combinedY;
+    }
+
+    const keySprint = this._keys.has('ShiftLeft') || this._keys.has('ShiftRight');
+    this.sprint = keySprint || this._mobileSprintActive;
+  }
+
+  _listen(target, event, handler, options) {
+    target.addEventListener(event, handler, options);
+    this._listeners.push({ target, event, handler, options });
+  }
+
+  _bindEvents() {
+    this._listen(window, 'keydown', (e) => {
+      if (e.code === 'Escape') {
+        if (this.enabled) {
+          this._callbacks.onPauseRequested?.();
+        }
+        return;
+      }
+
+      if (!this.enabled) return;
+
+      if (e.code === 'KeyV' && !e.repeat) {
+        this._callbacks.onToggleCamera?.();
+        return;
+      }
+      if (e.code === 'KeyR' && !e.repeat) {
+        this._reloadQueued = true;
+        return;
+      }
+      if (e.code === 'KeyE' && !e.repeat) {
+        this._interactQueued = true;
+        return;
+      }
+      if (e.code === 'Digit1' && !e.repeat) {
+        this._callbacks.onSwitchSlot?.(0);
+        return;
+      }
+      if (e.code === 'Digit2' && !e.repeat) {
+        this._callbacks.onSwitchSlot?.(1);
+        return;
+      }
+      if (e.code === 'KeyQ' && !e.repeat) {
+        this._callbacks.onToggleSlot?.();
+        return;
+      }
+      if (e.code === 'KeyH' && !e.repeat) {
+        this._callbacks.onUseMedkit?.();
+        return;
+      }
+      if (e.code === 'KeyG' && !e.repeat) {
+        this._callbacks.onUseShield?.();
+        return;
+      }
+      if (e.code === 'KeyF') {
+        if (!e.repeat) this.fireJustPressed = true;
+        this.fireHeld = true;
+        return;
+      }
+      if (e.code === 'KeyC' && !e.repeat) {
+        this.adsHeld = !this.adsHeld;
+        return;
+      }
+
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        this._jumpQueued = true;
+      }
+
+      this._keys.add(e.code);
+    });
+
+    this._listen(window, 'keyup', (e) => {
+      if (e.code === 'KeyF') {
+        this.fireHeld = false;
+      }
+      this._keys.delete(e.code);
+    });
+
+    this._listen(window, 'blur', () => this.resetInputs());
+
+    // Mouse fire/ADS (Pointer Lock) + drag fallback
+    this._listen(this.canvas, 'mousedown', (e) => {
+      if (!this.enabled) return;
+      this._callbacks.onUserInteract?.();
+
+      if (e.button === 0) {
+        if (document.pointerLockElement === this.canvas) {
+          this.fireHeld = true;
+          this.fireJustPressed = true;
+        } else {
+          this.requestPointerLock();
+          this._isMouseDragging = true;
+          this._lastMouseX = e.clientX;
+          this._lastMouseY = e.clientY;
+        }
+      } else if (e.button === 2) {
+        this.adsHeld = true;
+      }
+    });
+
+    this._listen(window, 'mouseup', (e) => {
+      if (e.button === 0) {
+        this._isMouseDragging = false;
+        if (!this._keys.has('KeyF')) {
+          this.fireHeld = false;
+        }
+      } else if (e.button === 2) {
+        this.adsHeld = false;
+      }
+    });
+
+    this._listen(window, 'mousemove', (e) => {
+      if (!this.enabled) return;
+      if (document.pointerLockElement === this.canvas) {
+        this._mouseLookX += e.movementX || 0;
+        this._mouseLookY += e.movementY || 0;
+      } else if (this._isMouseDragging) {
+        const dx = e.clientX - this._lastMouseX;
+        const dy = e.clientY - this._lastMouseY;
+        this._lastMouseX = e.clientX;
+        this._lastMouseY = e.clientY;
+        this._mouseLookX += dx;
+        this._mouseLookY += dy;
+      }
+    });
+
+    this._listen(document, 'pointerlockchange', () => {
+      const isLocked = document.pointerLockElement === this.canvas;
+      if (!isLocked) {
+        this._isMouseDragging = false;
+        this.fireHeld = false;
+        this.adsHeld = false;
+        if (this._wasPointerLocked && !this._ignorePointerUnlock && this.enabled) {
+          this._callbacks.onPauseRequested?.();
+        }
+        this._ignorePointerUnlock = false;
+      }
+      this._wasPointerLocked = isLocked;
+    });
+
+    this._listen(this.canvas, 'contextmenu', (e) => {
+      if (this.enabled) e.preventDefault();
+    });
+
+    this._listen(
+      this.canvas,
+      'wheel',
+      (e) => {
+        if (!this.enabled) return;
+        e.preventDefault();
+        this._callbacks.onWheelZoom?.(e.deltaY);
+      },
+      { passive: false }
+    );
+
+    // Mobile Virtual Joystick
+    const joyZone = this.ui.joystickZone;
+    if (joyZone) {
+      this._listen(
+        joyZone,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled || this._joyTouchId !== null) return;
+          e.preventDefault();
+          this._callbacks.onUserInteract?.();
+          joyZone.setPointerCapture?.(e.pointerId);
+          this._joyTouchId = e.pointerId;
+          const rect = this.ui.joystickBase.getBoundingClientRect();
+          this._joyOriginX = rect.left + rect.width * 0.5;
+          this._joyOriginY = rect.top + rect.height * 0.5;
+          this._updateJoystickFromPointer(e.clientX, e.clientY);
+        },
+        { passive: false }
+      );
+
+      this._listen(
+        joyZone,
+        'pointermove',
+        (e) => {
+          if (!this.enabled || e.pointerId !== this._joyTouchId) return;
+          e.preventDefault();
+          this._updateJoystickFromPointer(e.clientX, e.clientY);
+        },
+        { passive: false }
+      );
+
+      const endJoystick = (e) => {
+        if (e.pointerId !== this._joyTouchId) return;
+        this._joyTouchId = null;
+        this._joyX = 0;
+        this._joyY = 0;
+        this._updateJoystickVisual(0, 0);
+      };
+      this._listen(joyZone, 'pointerup', endJoystick);
+      this._listen(joyZone, 'pointercancel', endJoystick);
+      this._listen(joyZone, 'lostpointercapture', endJoystick);
+    }
+
+    // Mobile Camera Drag Zone
+    const camZone = this.ui.cameraDragZone;
+    if (camZone) {
+      this._listen(
+        camZone,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled || this._camTouchId !== null) return;
+          e.preventDefault();
+          this._callbacks.onUserInteract?.();
+          camZone.setPointerCapture?.(e.pointerId);
+          this._camTouchId = e.pointerId;
+          this._camLastX = e.clientX;
+          this._camLastY = e.clientY;
+        },
+        { passive: false }
+      );
+
+      this._listen(
+        camZone,
+        'pointermove',
+        (e) => {
+          if (!this.enabled || e.pointerId !== this._camTouchId) return;
+          e.preventDefault();
+          const dx = e.clientX - this._camLastX;
+          const dy = e.clientY - this._camLastY;
+          this._camLastX = e.clientX;
+          this._camLastY = e.clientY;
+          this._touchLookX += dx;
+          this._touchLookY += dy;
+        },
+        { passive: false }
+      );
+
+      const endCamDrag = (e) => {
+        if (e.pointerId === this._camTouchId) {
+          this._camTouchId = null;
+        }
+      };
+      this._listen(camZone, 'pointerup', endCamDrag);
+      this._listen(camZone, 'pointercancel', endCamDrag);
+      this._listen(camZone, 'lostpointercapture', endCamDrag);
+    }
+
+    // Mobile Action Buttons
+    if (this.ui.touchFireBtn) {
+      this._listen(
+        this.ui.touchFireBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this._callbacks.onUserInteract?.();
+          this.fireHeld = true;
+          this.fireJustPressed = true;
+        },
+        { passive: false }
+      );
+      const releaseFire = () => {
+        this.fireHeld = false;
+      };
+      this._listen(this.ui.touchFireBtn, 'pointerup', releaseFire);
+      this._listen(this.ui.touchFireBtn, 'pointercancel', releaseFire);
+    }
+
+    if (this.ui.touchAimBtn) {
+      this._listen(
+        this.ui.touchAimBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this.adsHeld = !this.adsHeld;
+          this.ui.touchAimBtn.classList.toggle('active', this.adsHeld);
+        },
+        { passive: false }
+      );
+    }
+
+    if (this.ui.touchReloadBtn) {
+      this._listen(
+        this.ui.touchReloadBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this._reloadQueued = true;
+        },
+        { passive: false }
+      );
+    }
+
+    if (this.ui.touchJumpBtn) {
+      this._listen(
+        this.ui.touchJumpBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this._jumpQueued = true;
+        },
+        { passive: false }
+      );
+    }
+
+    if (this.ui.touchSprintBtn) {
+      this._listen(
+        this.ui.touchSprintBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this._mobileSprintActive = !this._mobileSprintActive;
+          this.ui.touchSprintBtn.classList.toggle('active', this._mobileSprintActive);
+        },
+        { passive: false }
+      );
+    }
+
+    if (this.ui.touchCamBtn) {
+      this._listen(
+        this.ui.touchCamBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this._callbacks.onToggleCamera?.();
+        },
+        { passive: false }
+      );
+    }
+  }
+
+  _updateJoystickFromPointer(clientX, clientY) {
+    const dx = clientX - this._joyOriginX;
+    const dy = clientY - this._joyOriginY;
+    const dist = Math.hypot(dx, dy);
+    const maxR = this._joyMaxRadius;
+
+    const clampedDist = Math.min(dist, maxR);
+    const angle = Math.atan2(dy, dx);
+    const nx = dist > 0.001 ? Math.cos(angle) * clampedDist : 0;
+    const ny = dist > 0.001 ? Math.sin(angle) * clampedDist : 0;
+
+    if (clampedDist / maxR < 0.14) {
+      this._joyX = 0;
+      this._joyY = 0;
+    } else {
+      this._joyX = nx / maxR;
+      this._joyY = -ny / maxR;
+    }
+
+    this._updateJoystickVisual(nx, ny);
+  }
+
+  _updateJoystickVisual(offsetX, offsetY) {
+    if (this.ui.joystickKnob) {
+      this.ui.joystickKnob.style.transform = `translate(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px)`;
+    }
+  }
+
+  dispose() {
+    this.resetInputs();
+    for (const item of this._listeners) {
+      item.target.removeEventListener(item.event, item.handler, item.options);
+    }
+    this._listeners = [];
+  }
+}
