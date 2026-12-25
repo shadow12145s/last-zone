@@ -4,7 +4,7 @@ services:
   - type: web
     name: last-zone
     runtime: static
-    buildCommand: npm install -g pnpm && pnpm install && pnpm run test:phase1 && pnpm run test:br && pnpm run build
+    buildCommand: pnpm install && pnpm run test:phase1 && pnpm run test:br && pnpm run build
     staticPublishPath: dist
     routes:
       - type: rewrite
