@@ -4,6 +4,7 @@ import { strict as assert } from 'node:assert';
 import { MinimapRenderer } from '../src/ui/MinimapRenderer.js';
 import { SOUNDTRACKS, midiToHz } from '../src/audio/SoundtrackDefs.js';
 import { AudioManager } from '../src/audio/AudioManager.js';
+import { MAP_IDS, setActiveMap, getTerrainHeight } from '../src/world/TerrainNoise.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -106,8 +107,26 @@ assert.equal(typeof audioMgr.playDefeat, 'function');
 assert.equal(typeof audioMgr.loadCustomSongFile, 'function');
 audioMgr.dispose();
 
+console.log('7. Checking REDROCK_CANYON new map & interactive drag-and-drop HUD Editor...');
+assert(MAP_IDS.includes('VEYRON_ISLAND') && MAP_IDS.includes('REDROCK_CANYON'), 'Expected both maps');
+setActiveMap('REDROCK_CANYON');
+const desertH = getTerrainHeight(0, 16);
+assert(Number.isFinite(desertH) && desertH > 2, `Expected valid REDROCK height, got ${desertH}`);
+setActiveMap('VEYRON_ISLAND');
+assert(html.includes('id="hud-edit-toolbar"'), 'Missing HUD edit toolbar');
+assert(html.includes('id="btn-open-hud-editor"'), 'Missing Customize HUD Layout button');
+assert(html.includes('id="btn-map-redrock"'), 'Missing Redrock Canyon map selector button');
+assert(html.includes('data-hud-id="vitals"'), 'Missing draggable vitals marker');
+assert(html.includes('id="btn-hud-backpack"'), 'Missing PUBG backpack button');
+assert(html.includes('id="btn-hud-drop"'), 'Missing PUBG drop weapon button');
+assert(html.includes('id="pickup-list"'), 'Missing PUBG ground pickup list');
+assert(html.includes('id="backpack-drawer"'), 'Missing PUBG backpack drawer');
+assert(html.includes('id="hud-edit-opacity"'), 'Missing live opacity slider inside HUD editor');
+assert(css.includes('.fn-hp-track { height: 8px; }'), 'Expected compact 8px health bar height');
+
 console.log('ALL UI CONTRACT VERIFICATION TESTS PASSED!', {
   domBindings: idMatches.length,
   deviceMarkersDrawn: 2,
   soundtracks: Object.keys(SOUNDTRACKS).length,
+  maps: MAP_IDS,
 });

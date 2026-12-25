@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   ISLAND_CONFIG,
+  getActiveMapId,
   getRoadFactor,
   getTerrainHeight,
   getTerrainSlope,
@@ -53,12 +54,13 @@ export class EnvironmentManager {
     const vertexCount = posAttr.count;
     const colors = new Float32Array(vertexCount * 3);
 
-    const colDeepSand = new THREE.Color(0xc2a775);
-    const colBeach = new THREE.Color(0xe2ca94);
-    const colRoad = new THREE.Color(0x6b655e);
-    const colGrassLow = new THREE.Color(0x4c7c3e);
-    const colGrassHigh = new THREE.Color(0x618a43);
-    const colRock = new THREE.Color(0x70767d);
+    const isDesert = getActiveMapId() === 'REDROCK_CANYON';
+    const colDeepSand = new THREE.Color(isDesert ? 0xa35a38 : 0xc2a775);
+    const colBeach = new THREE.Color(isDesert ? 0xd99b62 : 0xe2ca94);
+    const colRoad = new THREE.Color(isDesert ? 0x6e5948 : 0x6b655e);
+    const colGrassLow = new THREE.Color(isDesert ? 0xcf8048 : 0x4c7c3e);
+    const colGrassHigh = new THREE.Color(isDesert ? 0xb55e38 : 0x618a43);
+    const colRock = new THREE.Color(isDesert ? 0x8a3f2d : 0x70767d);
     const tmpColor = new THREE.Color();
 
     for (let i = 0; i < vertexCount; i += 1) {
@@ -133,13 +135,14 @@ export class EnvironmentManager {
     const waterGeo = new THREE.PlaneGeometry(1400, 1400, 48, 48);
     waterGeo.rotateX(-Math.PI / 2);
 
+    const isDesert = getActiveMapId() === 'REDROCK_CANYON';
     const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x166b96,
+      color: isDesert ? 0x1a8f8c : 0x166b96,
       roughness: 0.14,
       metalness: 0.35,
       envMapIntensity: 1.35,
       transparent: true,
-      opacity: 0.84,
+      opacity: isDesert ? 0.88 : 0.84,
       flatShading: true,
     });
     waterMat.onBeforeCompile = (shader) => {
@@ -157,7 +160,7 @@ export class EnvironmentManager {
     waterMat.customProgramCacheKey = () => 'veyron-ocean-waves';
 
     const water = new THREE.Mesh(waterGeo, waterMat);
-    water.position.y = ISLAND_CONFIG.waterLevel;
+    water.position.y = isDesert ? -0.6 : ISLAND_CONFIG.waterLevel;
     water.receiveShadow = true;
     water.name = 'VeyronOcean';
     this._root.add(water);
@@ -521,11 +524,17 @@ export class EnvironmentManager {
         roughness: 0.88,
         flatShading: true,
       });
-      const foliagePalette = [
-        new THREE.Color(0x2f6336),
-        new THREE.Color(0x4f7736),
-        new THREE.Color(0x9a5c38),
-      ];
+      const foliagePalette = getActiveMapId() === 'REDROCK_CANYON'
+        ? [
+            new THREE.Color(0x4f7842),
+            new THREE.Color(0x63894c),
+            new THREE.Color(0x3f6938),
+          ]
+        : [
+            new THREE.Color(0x2f6336),
+            new THREE.Color(0x4f7736),
+            new THREE.Color(0x9a5c38),
+          ];
 
       const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pineTransforms.length);
       const conesLow = new THREE.InstancedMesh(coneLowGeo, foliageMat, pineTransforms.length);
@@ -655,7 +664,7 @@ export class EnvironmentManager {
 
     const rockGeo = new THREE.DodecahedronGeometry(1, 0);
     const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x6f7780,
+      color: getActiveMapId() === 'REDROCK_CANYON' ? 0xa34d34 : 0x6f7780,
       roughness: 0.94,
       flatShading: true,
     });

@@ -2245,17 +2245,17 @@ select:focus-visible {
   cursor: pointer;
 }
 
-/* Bottom-Center ROS/PUBG Combat Dock */
+/* Bottom-Center Compact Sleek Vitals & Combat Dock */
 .ros-combat-dock {
   position: absolute;
   left: 50%;
-  bottom: max(10px, env(safe-area-inset-bottom));
+  bottom: max(8px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  width: min(330px, 56vw);
+  gap: 4px;
+  width: min(232px, 42vw);
 }
 
 .ros-combat-row {
@@ -2308,36 +2308,36 @@ select:focus-visible {
 
 .fn-bar-row {
   display: grid;
-  grid-template-columns: 20px 1fr 34px;
+  grid-template-columns: 16px 1fr 26px;
   align-items: center;
-  gap: 6px;
-  background: rgba(11, 16, 23, 0.68);
-  border-radius: 5px;
-  padding: 3px 6px;
+  gap: 4px;
+  background: rgba(11, 16, 23, 0.72);
+  border-radius: 4px;
+  padding: 2px 5px;
 }
 
 .fn-bar-icon {
-  font-size: 13px;
+  font-size: 10px;
   font-weight: 900;
   text-align: center;
 }
 .fn-shield-icon { color: #38bdf8; }
-.fn-hp-icon { color: #4ade80; font-size: 16px; }
+.fn-hp-icon { color: #4ade80; font-size: 12px; }
 
 .fn-bar-track {
-  height: 10px;
+  height: 5px;
   background: rgba(255, 255, 255, 0.14);
-  border-radius: 3px;
+  border-radius: 2px;
   overflow: hidden;
 }
-.fn-hp-track { height: 15px; }
+.fn-hp-track { height: 8px; }
 
 .bar-fill { height: 100%; width: 100%; transition: width 0.1s ease; }
 .fn-bar-shield { background: linear-gradient(90deg, #0ea5e9, #38bdf8); }
 .fn-bar-health { background: linear-gradient(90deg, #22c55e, #84cc16); }
 
 .fn-bar-num {
-  font-size: 13px;
+  font-size: 10px;
   font-weight: 900;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -2486,6 +2486,262 @@ select:focus-visible {
   touch-action: none;
   z-index: 2;
 }
+/* Interactive Drag-and-Drop HUD Editor */
+.hud-edit-toolbar {
+  pointer-events: auto;
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  background: rgba(9, 13, 20, 0.94);
+  border: 1.5px solid #2ee6a6;
+  border-radius: 8px;
+  padding: 8px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72);
+}
+.hud-edit-toolbar strong {
+  color: #2ee6a6;
+  min-width: 110px;
+  font-variant-numeric: tabular-nums;
+}
+.hud-edit-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.hud-edit-opacity-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+.hud-edit-opacity-wrap input[type='range'] {
+  width: 68px;
+  accent-color: #2ee6a6;
+}
+
+/* PUBG Mobile Style Weapon Deck, Pickup List, Bag & Drop Controls */
+.pubg-bag-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fde68a;
+}
+.pubg-drop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #fca5a5;
+}
+.pubg-weapon-deck {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(106px, 132px));
+  gap: 6px;
+  width: 100%;
+  justify-content: center;
+}
+.pubg-weapon-card {
+  pointer-events: auto;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 2px;
+  min-height: 54px;
+  padding: 5px 8px 4px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 14, 22, 0.8);
+  color: var(--text-main);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.08s ease;
+}
+.pubg-weapon-card:active { transform: scale(0.97); }
+.pubg-weapon-card.active {
+  border-color: #ffffff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(10, 14, 22, 0.9));
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
+}
+.pubg-w-accent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #38bdf8;
+}
+.pubg-w-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+}
+.pubg-w-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  color: #e2e8f0;
+  opacity: 0.92;
+}
+.pubg-w-icon svg { width: 100%; max-width: 78px; height: 18px; }
+.pubg-weapon-card .slot-ammo {
+  font-size: 10px;
+  font-weight: 800;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #fde68a;
+}
+
+.pubg-pickup-list {
+  pointer-events: auto;
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(128px, calc(env(safe-area-inset-bottom) + 128px));
+  width: min(192px, 42vw);
+  max-height: 156px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 25;
+}
+.pubg-pickup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: rgba(10, 14, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-left: 3px solid #f59e0b;
+  border-radius: 5px;
+  padding: 5px 8px;
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: left;
+}
+.pubg-pickup-row:hover { border-color: #fde68a; }
+.pubg-pickup-key {
+  background: rgba(245, 158, 11, 0.25);
+  border: 1px solid #f59e0b;
+  color: #fde68a;
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.pubg-backpack-overlay {
+  pointer-events: auto;
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(7, 10, 16, 0.74);
+}
+.pubg-backpack-panel {
+  width: min(760px, 95vw);
+  max-height: 82vh;
+  overflow-y: auto;
+  background: rgba(10, 14, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top: 2px solid #f59e0b;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.pubg-bp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.pubg-bp-header h3 { font-size: 18px; font-weight: 900; letter-spacing: 0.08em; }
+.pubg-bp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.pubg-bp-col {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 7px;
+  padding: 8px;
+  min-height: 150px;
+}
+.pubg-bp-col-title {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #f59e0b;
+  margin-bottom: 8px;
+}
+.pubg-bp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pubg-bp-item {
+  background: rgba(15, 23, 36, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+.pubg-bp-item-actions {
+  display: flex;
+  gap: 5px;
+}
+.pubg-bp-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 16px 6px;
+}
+@media (max-width: 640px) {
+  .pubg-bp-grid { grid-template-columns: 1fr; }
+  .pubg-weapon-deck { grid-template-columns: repeat(2, minmax(90px, 118px)); }
+}
+.hud.hud-editing {
+  background: rgba(5, 10, 18, 0.55);
+  z-index: 70;
+}
+.hud.hud-editing [data-hud-id] {
+  pointer-events: auto !important;
+  cursor: grab !important;
+  outline: 1.5px dashed rgba(56, 189, 248, 0.75);
+  outline-offset: 2px;
+  touch-action: none !important;
+}
+.hud.hud-editing [data-hud-id].hud-edit-selected {
+  outline: 2px solid #2ee6a6 !important;
+  box-shadow: 0 0 18px rgba(46, 230, 166, 0.45);
+}
+.br-map-btn.active {
+  background: #f59e0b;
+  border-color: #fde68a;
+  color: #111827;
+}
+
 .touch-btn {
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.44);

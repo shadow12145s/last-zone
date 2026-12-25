@@ -273,6 +273,22 @@ export class PlayerController {
     }
   }
 
+  dropWeapon(slotIndex = this.activeSlot) {
+    if (slotIndex < 0 || slotIndex > 1) return null;
+    const dropped = this.slots[slotIndex];
+    if (!dropped) return null;
+    this.slots[slotIndex] = null;
+    this.reloadTimer = 0;
+    if (this.activeSlot === slotIndex) {
+      const other = slotIndex === 0 ? 1 : 0;
+      if (this.slots[other]) {
+        this.activeSlot = other;
+      }
+    }
+    this._refreshWeaponAppearance();
+    return dropped;
+  }
+
   startReload() {
     const w = this.activeWeapon;
     if (!w || this.reloadTimer > 0 || !this.alive || this.isDeploying) return false;

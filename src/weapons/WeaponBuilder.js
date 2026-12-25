@@ -179,6 +179,22 @@ export function buildWeaponMesh(weaponId = 'AR') {
     group.add(peq, emit);
   }
 
+  // Enhanced firearm mechanical detail: ejection port, charging handle, trigger guard, front iron sight & barrel clamp
+  const ejectionPort = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.032, 0.095), matDark);
+  ejectionPort.position.set(0.042, 0.022, -0.02);
+  const chargeHandle = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.014, 0.02), matMetal);
+  chargeHandle.position.set(-0.046, 0.026, -0.01);
+  const triggerGuard = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.038, 0.072), matDark);
+  triggerGuard.position.set(0, -0.072, receiverLen * 0.14);
+  const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.042, 0.016), matDark);
+  frontPost.position.set(0, 0.068, -receiverLen * 0.5 - barrelLen * 0.56);
+  const muzzleRing = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.029, 0.016, 10), matAccent);
+  muzzleRing.rotation.x = Math.PI * 0.5;
+  muzzleRing.position.set(0, 0.02, -receiverLen * 0.5 - barrelLen + 0.02);
+  const clampBand = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.088, 0.024), matDark);
+  clampBand.position.set(0, 0.008, -receiverLen * 0.5 - barrelLen * 0.52);
+  group.add(ejectionPort, chargeHandle, triggerGuard, frontPost, muzzleRing, clampBand);
+
   // Magazine (for AR, SMG, SNIPER, BURST)
   if (def.id !== 'SHOTGUN' && def.id !== 'LMG') {
     const magHeight = def.id === 'SMG' ? 0.22 : def.id === 'SNIPER' ? 0.12 : 0.19;

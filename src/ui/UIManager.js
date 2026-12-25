@@ -1,8 +1,29 @@
 import { GameState } from '../core/GameState.js';
 import { CharacterSkins, LiveEventsData, NewsFeedData } from '../core/ProfileStore.js';
 import { WeaponDefs } from '../weapons/WeaponDefs.js';
-import { ISLAND_CONFIG, getRoadFactor, getTerrainHeight } from '../world/TerrainNoise.js';
+import { ISLAND_CONFIG, MAP_DEFS, getRoadFactor, getTerrainHeight } from '../world/TerrainNoise.js';
 import { MinimapRenderer } from './MinimapRenderer.js';
+import { HudCustomizer } from './HudCustomizer.js';
+
+function getWeaponSvg(weaponId) {
+  switch (weaponId) {
+    case 'SNIPER':
+      return '<svg viewBox="0 0 80 20" fill="currentColor"><rect x="4" y="9" width="22" height="5" rx="1"/><rect x="26" y="7" width="24" height="6"/><rect x="50" y="9" width="28" height="2.4"/><rect x="31" y="3" width="16" height="3.2" rx="1"/><rect x="28" y="13" width="6" height="5"/></svg>';
+    case 'SHOTGUN':
+      return '<svg viewBox="0 0 80 20" fill="currentColor"><rect x="6" y="9" width="22" height="5" rx="1"/><rect x="28" y="7" width="22" height="6"/><rect x="50" y="7.5" width="22" height="3"/><rect x="46" y="11" width="18" height="3"/><rect x="26" y="13" width="6" height="5"/></svg>';
+    case 'LMG':
+      return '<svg viewBox="0 0 80 20" fill="currentColor"><rect x="4" y="8" width="20" height="6" rx="1"/><rect x="24" y="6" width="28" height="7"/><rect x="52" y="8.5" width="24" height="3"/><rect x="34" y="13" width="12" height="6"/><rect x="56" y="11.5" width="2.5" height="6"/></svg>';
+    case 'SMG':
+      return '<svg viewBox="0 0 80 20" fill="currentColor"><rect x="14" y="8" width="14" height="5"/><rect x="28" y="6.5" width="22" height="6.5"/><rect x="50" y="8" width="14" height="3.2"/><rect x="36" y="13" width="5" height="6"/><rect x="47" y="13" width="4" height="5"/></svg>';
+    case 'BURST':
+      return '<svg viewBox="0 0 80 20" fill="currentColor"><rect x="8" y="8" width="18" height="5.5"/><rect x="26" y="6.5" width="26" height="6.5"/><rect x="52" y="8.2" width="20" height="2.8"/><rect x="34" y="3.8" width="11" height="2.6"/><rect x="34" y="13" width="5" height="6"/></svg>';
+    case 'PISTOL':
+      return '<svg viewBox="0 0 80 20" fill="currentColor"><rect x="26" y="6" width="28" height="5.5" rx="1"/><rect x="30" y="11.5" width="9" height="7.5" rx="1"/><rect x="54" y="7.5" width="9" height="2.5"/></svg>';
+    case 'AR':
+    default:
+      return '<svg viewBox="0 0 80 20" fill="currentColor"><rect x="6" y="8.5" width="19" height="5.5"/><rect x="25" y="6.5" width="25" height="6.5"/><rect x="50" y="8.5" width="22" height="2.6"/><rect x="32" y="3.6" width="9" height="2.8"/><rect x="35" y="13" width="5.5" height="6"/></svg>';
+  }
+}
 
 const MODE_LABELS = Object.freeze({
   OFFLINE_SOLO: 'OFFLINE SOLO',
@@ -32,6 +53,7 @@ export class UIManager {
     this.profileStore = profileStore;
     this.touchOverride = quality.settings?.touchOverride || 'auto';
     this.selectedMode = 'OFFLINE_SOLO';
+    this.selectedMap = quality.settings?.selectedMap || 'VEYRON_ISLAND';
 
     this.elements = {
       canvas: document.getElementById('game-canvas'),
@@ -57,6 +79,7 @@ export class UIManager {
       menuCredits: document.getElementById('menu-credits'),
       netStatusPill: document.getElementById('net-status-pill'),
       menuSelectedMode: document.getElementById('menu-selected-mode'),
+      menuMapName: document.getElementById('menu-map-name'),
       menuSelectedSkin: document.getElementById('menu-selected-skin'),
 
       btnProfileEdit: document.getElementById('btn-profile-edit'),
@@ -75,6 +98,8 @@ export class UIManager {
       btnModesBack: document.getElementById('btn-modes-back'),
       btnTabOffline: document.getElementById('btn-tab-offline'),
       btnTabOnline: document.getElementById('btn-tab-online'),
+      btnMapVeyron: document.getElementById('btn-map-veyron'),
+      btnMapRedrock: document.getElementById('btn-map-redrock'),
       modeCardsGrid: document.getElementById('mode-cards-grid'),
       customRoomBar: document.getElementById('custom-room-bar'),
       inputRoomCode: document.getElementById('input-room-code'),
@@ -186,8 +211,21 @@ export class UIManager {
       slotBtn1: document.getElementById('slot-btn-1'),
       slotName0: document.getElementById('slot-name-0'),
       slotName1: document.getElementById('slot-name-1'),
+      slotIcon0: document.getElementById('slot-icon-0'),
+      slotIcon1: document.getElementById('slot-icon-1'),
+      slotAccent0: document.getElementById('slot-accent-0'),
+      slotAccent1: document.getElementById('slot-accent-1'),
       slotAmmo0: document.getElementById('slot-ammo-0'),
       slotAmmo1: document.getElementById('slot-ammo-1'),
+      btnHudBackpack: document.getElementById('btn-hud-backpack'),
+      hudBagCount: document.getElementById('hud-bag-count'),
+      btnHudDrop: document.getElementById('btn-hud-drop'),
+      pickupList: document.getElementById('pickup-list'),
+      backpackDrawer: document.getElementById('backpack-drawer'),
+      btnBackpackClose: document.getElementById('btn-backpack-close'),
+      bpGroundList: document.getElementById('bp-ground-list'),
+      bpSuppliesList: document.getElementById('bp-supplies-list'),
+      bpWeaponsList: document.getElementById('bp-weapons-list'),
       btnUseMedkit: document.getElementById('btn-use-medkit'),
       btnUseShield: document.getElementById('btn-use-shield'),
       pointerHint: document.getElementById('hud-pointer-hint'),
@@ -205,6 +243,15 @@ export class UIManager {
       touchCamBtn: document.getElementById('btn-touch-cam'),
 
       btnSettingsClose: document.getElementById('btn-settings-close'),
+      btnOpenHudEditor: document.getElementById('btn-open-hud-editor'),
+      btnPauseHudEditor: document.getElementById('btn-pause-hud-editor'),
+      hudEditToolbar: document.getElementById('hud-edit-toolbar'),
+      hudEditSelectedLabel: document.getElementById('hud-edit-selected-label'),
+      btnHudScaleDown: document.getElementById('btn-hud-scale-down'),
+      btnHudScaleUp: document.getElementById('btn-hud-scale-up'),
+      hudEditOpacity: document.getElementById('hud-edit-opacity'),
+      btnHudEditReset: document.getElementById('btn-hud-edit-reset'),
+      btnHudEditDone: document.getElementById('btn-hud-edit-done'),
       btnPauseSettings: document.getElementById('btn-pause-settings'),
       btnResume: document.getElementById('btn-resume'),
       btnRestart: document.getElementById('btn-restart'),
@@ -239,6 +286,26 @@ export class UIManager {
     };
 
     this.minimap = new MinimapRenderer(this.elements.minimapCanvas);
+    this.hudCustomizer = new HudCustomizer(
+      this.elements.hud,
+      {
+        toolbar: this.elements.hudEditToolbar,
+        label: this.elements.hudEditSelectedLabel,
+        btnScaleDown: this.elements.btnHudScaleDown,
+        btnScaleUp: this.elements.btnHudScaleUp,
+        opacityInput: this.elements.hudEditOpacity,
+        btnReset: this.elements.btnHudEditReset,
+        btnDone: this.elements.btnHudEditDone,
+        onOpacityChange: (val) => {
+          if (this.elements.settingHudOpacity) this.elements.settingHudOpacity.value = String(val);
+        },
+      },
+      (positions) => {
+        const opacity = Number(this.elements.hudEditOpacity?.value ?? this.quality.settings?.hudOpacity ?? 1);
+        this._handlers.onSaveHudPositions?.(positions, opacity);
+      }
+    );
+    this.hudCustomizer.init(quality.settings?.hudCustomPositions || {});
     this._bakeMatchmakingRadarMap();
     this._mmSearchStartedAt = 0;
     this._lastHudUpdate = 0;
@@ -293,6 +360,22 @@ export class UIManager {
       if (this.selectedMode === 'OFFLINE_SOLO') this.setSelectedMode('ONLINE_SOLO');
       if (this.selectedMode === 'OFFLINE_ZOMBIE') this.setSelectedMode('ONLINE_ZOMBIE');
     });
+
+    const selectMap = (mapId) => {
+      handlers.onUiClick?.();
+      this.setSelectedMap(mapId);
+      handlers.onMapChanged?.(mapId);
+    };
+    this.elements.btnMapVeyron?.addEventListener('click', () => selectMap('VEYRON_ISLAND'));
+    this.elements.btnMapRedrock?.addEventListener('click', () => selectMap('REDROCK_CANYON'));
+
+    const openHudEditor = () => {
+      handlers.onUiClick?.();
+      this.elements.settingsScreen?.classList.remove('active');
+      this.hudCustomizer.open();
+    };
+    this.elements.btnOpenHudEditor?.addEventListener('click', openHudEditor);
+    this.elements.btnPauseHudEditor?.addEventListener('click', openHudEditor);
 
     this.elements.modeCardsGrid?.querySelectorAll('.mode-card').forEach((card) => {
       card.addEventListener('click', () => {
@@ -384,6 +467,9 @@ export class UIManager {
 
     this.elements.slotBtn0?.addEventListener('click', () => handlers.onSwitchSlot?.(0));
     this.elements.slotBtn1?.addEventListener('click', () => handlers.onSwitchSlot?.(1));
+    this.elements.btnHudBackpack?.addEventListener('click', clickWrap(handlers.onToggleBackpack));
+    this.elements.btnBackpackClose?.addEventListener('click', clickWrap(handlers.onToggleBackpack));
+    this.elements.btnHudDrop?.addEventListener('click', clickWrap(() => handlers.onDropWeapon?.()));
     this.elements.btnUseMedkit?.addEventListener('click', () => handlers.onUseMedkit?.());
     this.elements.btnUseShield?.addEventListener('click', () => handlers.onUseShield?.());
     this.elements.lootPrompt?.addEventListener('click', () => handlers.onManualPickup?.());
@@ -440,8 +526,20 @@ export class UIManager {
     this.syncSettingsControls(this.quality.settings);
     this.applyHudCustomization(this.quality.settings);
     this.syncProfileHeader();
+    this.setSelectedMap(this.selectedMap);
     this.setSelectedMode(this.selectedMode);
     this._refreshTouchVisibility();
+  }
+
+  setSelectedMap(mapId) {
+    const def = MAP_DEFS[mapId] || MAP_DEFS.VEYRON_ISLAND;
+    this.selectedMap = def.id;
+    this.elements.btnMapVeyron?.classList.toggle('active', def.id === 'VEYRON_ISLAND');
+    this.elements.btnMapRedrock?.classList.toggle('active', def.id === 'REDROCK_CANYON');
+    if (this.elements.menuMapName) {
+      this.elements.menuMapName.textContent = def.name;
+    }
+    this._bakeMatchmakingRadarMap();
   }
 
   setSelectedMode(mode) {
@@ -654,6 +752,7 @@ export class UIManager {
     if (this.elements.settingHudLayout) this.elements.settingHudLayout.value = settings.hudLayout || 'DEFAULT';
     if (this.elements.settingHudScale) this.elements.settingHudScale.value = String(settings.hudScale ?? 1.0);
     if (this.elements.settingHudOpacity) this.elements.settingHudOpacity.value = String(settings.hudOpacity ?? 1.0);
+    if (this.elements.hudEditOpacity) this.elements.hudEditOpacity.value = String(settings.hudOpacity ?? 1.0);
     if (this.elements.settingCrosshairStyle) this.elements.settingCrosshairStyle.value = settings.crosshairStyle || 'TACTICAL';
     if (this.elements.settingCrosshairColor) this.elements.settingCrosshairColor.value = settings.crosshairColor || '#ffffff';
     if (this.elements.settingServerUrl) this.elements.settingServerUrl.value = settings.serverUrl || '';
@@ -1033,6 +1132,104 @@ export class UIManager {
     }
   }
 
+  setBackpackOpen(open) {
+    this.elements.backpackDrawer?.classList.toggle('hidden', !open);
+  }
+
+  renderBackpack(player, nearbyPickups = []) {
+    if (!player || !this.elements.backpackDrawer || this.elements.backpackDrawer.classList.contains('hidden')) return;
+
+    if (this.elements.bpWeaponsList) {
+      this.elements.bpWeaponsList.innerHTML = '';
+      for (let i = 0; i < 2; i += 1) {
+        const w = player.slots[i];
+        const card = document.createElement('div');
+        card.className = 'pubg-bp-item';
+        if (!w) {
+          card.innerHTML = `<strong>SLOT ${i + 1}: EMPTY</strong><small>Pick up a weapon from ground loot</small>`;
+        } else {
+          const def = WeaponDefs[w.id];
+          card.innerHTML = `
+            <strong>${def.name} ${player.activeSlot === i ? '(EQUIPPED)' : ''}</strong>
+            <div class="pubg-w-icon">${getWeaponSvg(def.id)}</div>
+            <small>Ammo: ${w.mag} / ${w.reserve} • DMG ${def.damage}</small>
+            <div class="pubg-bp-item-actions">
+              <button class="btn btn-secondary btn-sm bp-eq" type="button">EQUIP</button>
+              <button class="btn br-btn-red btn-sm bp-drop" type="button">DROP</button>
+            </div>
+          `;
+          card.querySelector('.bp-eq')?.addEventListener('click', () => {
+            this._handlers.onUiClick?.();
+            this._handlers.onSwitchSlot?.(i);
+          });
+          card.querySelector('.bp-drop')?.addEventListener('click', () => {
+            this._handlers.onUiClick?.();
+            this._handlers.onDropWeapon?.(i);
+          });
+        }
+        this.elements.bpWeaponsList.appendChild(card);
+      }
+    }
+
+    if (this.elements.bpSuppliesList) {
+      this.elements.bpSuppliesList.innerHTML = '';
+      const supplies = [
+        { label: `MEDKIT (+50 HP) × ${player.medkits}`, can: player.medkits > 0, fn: () => this._handlers.onUseMedkit?.() },
+        { label: `SHIELD CELL (+50) × ${player.shields}`, can: player.shields > 0, fn: () => this._handlers.onUseShield?.() },
+      ];
+      for (const s of supplies) {
+        const card = document.createElement('div');
+        card.className = 'pubg-bp-item';
+        card.innerHTML = `<strong>${s.label}</strong><button class="btn btn-primary btn-sm" type="button" ${s.can ? '' : 'disabled'}>USE</button>`;
+        card.querySelector('button')?.addEventListener('click', () => {
+          this._handlers.onUiClick?.();
+          s.fn();
+        });
+        this.elements.bpSuppliesList.appendChild(card);
+      }
+    }
+
+    if (this.elements.bpGroundList) {
+      this.elements.bpGroundList.innerHTML = '';
+      if (nearbyPickups.length === 0) {
+        this.elements.bpGroundList.innerHTML = '<div class="pubg-bp-empty">No loot nearby</div>';
+      } else {
+        for (const it of nearbyPickups) {
+          const card = document.createElement('div');
+          card.className = 'pubg-bp-item';
+          card.innerHTML = `<strong>${it.label}</strong><button class="btn btn-secondary btn-sm" type="button">PICK UP</button>`;
+          card.querySelector('button')?.addEventListener('click', () => {
+            this._handlers.onUiClick?.();
+            this._handlers.onPickupItemById?.(it.id);
+          });
+          this.elements.bpGroundList.appendChild(card);
+        }
+      }
+    }
+  }
+
+  renderPickupList(nearbyPickups = []) {
+    const el = this.elements.pickupList;
+    if (!el || this.hudCustomizer?.active) return;
+    if (!nearbyPickups || nearbyPickups.length === 0) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = '';
+    nearbyPickups.slice(0, 4).forEach((item, idx) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'pubg-pickup-row';
+      row.innerHTML = `<span>${item.label}</span>${idx === 0 ? '<span class="pubg-pickup-key">E</span>' : ''}`;
+      row.addEventListener('click', () => {
+        this._handlers.onUiClick?.();
+        this._handlers.onPickupItemById?.(item.id);
+      });
+      el.appendChild(row);
+    });
+  }
+
   updateHud(dt, context) {
     const {
       cameraMode,
@@ -1041,6 +1238,7 @@ export class UIManager {
       aliveCount,
       totalPlayers,
       nearbyLoot,
+      nearbyPickups = [],
       nearbyDevice = null,
       nowMs,
       matchElapsed = 0,
@@ -1161,6 +1359,7 @@ export class UIManager {
       }
       if (this.elements.hudMedkits) this.elements.hudMedkits.textContent = String(player.medkits);
       if (this.elements.hudShields) this.elements.hudShields.textContent = String(player.shields);
+      if (this.elements.hudBagCount) this.elements.hudBagCount.textContent = String(player.medkits + player.shields);
 
       this.elements.deployBanner?.classList.toggle('hidden', !player.isDeploying);
 
@@ -1168,17 +1367,26 @@ export class UIManager {
         const w = player.slots[i];
         const btn = i === 0 ? this.elements.slotBtn0 : this.elements.slotBtn1;
         const nameEl = i === 0 ? this.elements.slotName0 : this.elements.slotName1;
+        const iconEl = i === 0 ? this.elements.slotIcon0 : this.elements.slotIcon1;
+        const accentEl = i === 0 ? this.elements.slotAccent0 : this.elements.slotAccent1;
         const ammoEl = i === 0 ? this.elements.slotAmmo0 : this.elements.slotAmmo1;
         btn?.classList.toggle('active', player.activeSlot === i);
         if (w) {
           const def = WeaponDefs[w.id];
           if (nameEl) nameEl.textContent = def.shortName;
+          if (iconEl) iconEl.innerHTML = getWeaponSvg(def.id);
+          if (accentEl) accentEl.style.background = `#${def.rarityColor.toString(16).padStart(6, '0')}`;
           if (ammoEl) ammoEl.textContent = `${w.mag}/${w.reserve}`;
         } else {
           if (nameEl) nameEl.textContent = 'EMPTY';
+          if (iconEl) iconEl.innerHTML = '';
+          if (accentEl) accentEl.style.background = 'rgba(255,255,255,0.16)';
           if (ammoEl) ammoEl.textContent = '--';
         }
       }
+
+      this.renderPickupList(nearbyPickups);
+      this.renderBackpack(player, nearbyPickups);
 
       if (player.healingType) {
         const maxT = player.healingType === 'MEDKIT' ? 1.8 : 1.4;

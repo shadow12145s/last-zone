@@ -206,6 +206,25 @@ export class LootManager {
     return best;
   }
 
+  findNearbyPickups(pos, maxDist = 3.2, limit = 6) {
+    const maxDistSq = maxDist * maxDist;
+    const list = [];
+    for (let i = 0; i < this._items.length; i += 1) {
+      const item = this._items[i];
+      if (!item.active) continue;
+      const dx = item.x - pos.x;
+      const dz = item.z - pos.z;
+      const dy = item.y - pos.y;
+      if (Math.abs(dy) > 2.6) continue;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < maxDistSq) {
+        list.push({ item, dSq });
+      }
+    }
+    list.sort((a, b) => a.dSq - b.dSq);
+    return list.slice(0, limit).map((e) => e.item);
+  }
+
   collectPickup(id) {
     const idx = this._items.findIndex((it) => it.id === id && it.active);
     if (idx === -1) return null;

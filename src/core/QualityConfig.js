@@ -46,6 +46,8 @@ export function loadUserSettings(defaultIsMobile) {
     crosshairStyle: 'TACTICAL',
     crosshairColor: '#ffffff',
     dualSideCamera: true,
+    selectedMap: 'VEYRON_ISLAND',
+    hudCustomPositions: {},
     serverUrl: '',
   };
 

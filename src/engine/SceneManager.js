@@ -47,12 +47,61 @@ export class SceneManager {
     this.scene.add(this._sunTarget);
     sun.target = this._sunTarget;
     this.scene.add(sun);
+    this._hemiLight = hemiLight;
     this._sunLight = sun;
 
     // Subtle cool rim/fill light for strong hero & compound silhouette separation
     const rimLight = new THREE.DirectionalLight(0x8ec5ff, 0.65);
     rimLight.position.set(-55, 42, -50);
     this.scene.add(rimLight);
+    this._rimLight = rimLight;
+  }
+
+  setMapTheme(mapId) {
+    const isDesert = mapId === 'REDROCK_CANYON';
+    if (isDesert) {
+      this.scene.background.setHex(0xd4956a);
+      this.scene.fog.color.setHex(0xd8a378);
+      if (this._hemiLight) {
+        this._hemiLight.color.setHex(0xffe7c2);
+        this._hemiLight.groundColor.setHex(0x7c482c);
+        this._hemiLight.intensity = 1.0;
+      }
+      if (this._sunLight) {
+        this._sunLight.color.setHex(0xffd7a3);
+        this._sunLight.intensity = 2.55;
+      }
+      if (this._rimLight) {
+        this._rimLight.color.setHex(0x8ab8ff);
+      }
+      if (this._skyMesh?.material?.uniforms) {
+        this._skyMesh.material.uniforms.topColor.value.setHex(0x28436e);
+        this._skyMesh.material.uniforms.horizonColor.value.setHex(0xf2b57e);
+        this._skyMesh.material.uniforms.sunGlowColor.value.setHex(0xffa95c);
+        this._skyMesh.material.uniforms.bottomColor.value.setHex(0x824d31);
+      }
+    } else {
+      this.scene.background.setHex(0x88b8d8);
+      this.scene.fog.color.setHex(0x9bc4de);
+      if (this._hemiLight) {
+        this._hemiLight.color.setHex(0xdaf0ff);
+        this._hemiLight.groundColor.setHex(0x4b6344);
+        this._hemiLight.intensity = 0.95;
+      }
+      if (this._sunLight) {
+        this._sunLight.color.setHex(0xfff1d6);
+        this._sunLight.intensity = 2.35;
+      }
+      if (this._rimLight) {
+        this._rimLight.color.setHex(0x8ec5ff);
+      }
+      if (this._skyMesh?.material?.uniforms) {
+        this._skyMesh.material.uniforms.topColor.value.setHex(0x164d8c);
+        this._skyMesh.material.uniforms.horizonColor.value.setHex(0xc6e2f2);
+        this._skyMesh.material.uniforms.sunGlowColor.value.setHex(0xffd296);
+        this._skyMesh.material.uniforms.bottomColor.value.setHex(0x245675);
+      }
+    }
   }
 
   _setupSkyDome() {

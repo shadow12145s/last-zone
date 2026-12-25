@@ -27,6 +27,7 @@ import { UIManager } from '../ui/UIManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { MultiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
+import { setActiveMap, getActiveMapId } from '../world/TerrainNoise.js';
 
 const OFFLINE_TOTAL_PLAYERS = 8;
 
@@ -139,6 +140,8 @@ export class GameEngine {
       onToggleSlot: () => this.playerController?.toggleSlot(),
       onUseMedkit: () => this.playerController?.startHeal('MEDKIT'),
       onUseShield: () => this.playerController?.startHeal('SHIELD'),
+      onToggleBackpack: () => this._toggleBackpack(),
+      onDropWeapon: (slotIdx) => this._dropWeapon(slotIdx),
     });
 
     this._bindStageDragPreview();
@@ -190,8 +193,25 @@ export class GameEngine {
       onSwitchSlot: (idx) => this.playerController?.switchSlot(idx),
       onUseMedkit: () => this.playerController?.startHeal('MEDKIT'),
       onUseShield: () => this.playerController?.startHeal('SHIELD'),
+      onToggleBackpack: () => this._toggleBackpack(),
+      onDropWeapon: (slotIdx) => this._dropWeapon(slotIdx),
+      onPickupItemById: (id) => this._pickupItemById(id),
       onManualPickup: () => this._tryManualPickup(),
       onSaveSettings: (updated) => this._applySettings(updated),
+      onMapChanged: (mapId) => {
+        setActiveMap(mapId);
+        this.sceneManager?.setMapTheme(mapId);
+        this._applySettings({ ...this.quality.settings, selectedMap: mapId });
+        this.uiManager.minimap?.bakeTerrain();
+        this._buildLobbyShowcaseWorld();
+      },
+      onSaveHudPositions: (positions, opacity) => {
+        this._applySettings({
+          ...this.quality.settings,
+          hudCustomPositions: positions,
+          ...(Number.isFinite(opacity) ? { hudOpacity: opacity } : {}),
+        });
+      },
       onImportCustomSong: async (file) => {
         const res = await this.audioManager.loadCustomSongFile(file);
         this.uiManager.syncTrackInfo(this.audioManager.getTrackInfo(), res.ok ? null : res.reason);
@@ -221,6 +241,9 @@ export class GameEngine {
     });
 
     this.uiManager.setLoadingProgress(75, 'Building VEYRON ISLAND & 3D Lobby...');
+    const savedMap = this.quality.settings?.selectedMap || 'VEYRON_ISLAND';
+    setActiveMap(savedMap);
+    this.sceneManager.setMapTheme(savedMap);
     this._buildLobbyShowcaseWorld();
 
     this.uiManager.setLoadingProgress(100, 'Ready');
@@ -644,7 +667,7 @@ export class GameEngine {
 
     const mmRes = await this.netClient.joinMatchmaking({
       mode: netMode,
-      map: 'VEYRON_ISLAND',
+      map: getActiveMapId(),
       playerId: this.profileStore.data.playerId,
       username: this.profileStore.data.username,
       level: this.profileStore.data.level,
@@ -678,7 +701,7 @@ export class GameEngine {
     this.isOnlineMatch = true;
     const res = await this.netClient.createRoom({
       mode,
-      map: 'VEYRON_ISLAND',
+      map: getActiveMapId(),
       isPrivate: true,
       playerId: this.profileStore.data.playerId,
       username: this.profileStore.data.username,
@@ -866,6 +889,11 @@ export class GameEngine {
   }
 
   pause() {
+    if (this._backpackOpen) {
+      this._backpackOpen = false;
+      this.uiManager.setBackpackOpen(false);
+      return;
+    }
     if (
       !this.stateManager.is(GameState.PLAYING) &&
       !this.stateManager.is(GameState.DEPLOYMENT) &&
@@ -1014,7 +1042,8 @@ export class GameEngine {
     }
 
     this._nearbyDevice = this.zoneDevices?.findNearestReady(player.position, 3.2) || null;
-    this._nearbyLoot = this.lootManager.findNearestPickup(player.position, 2.5);
+    this._nearbyPickups = this.lootManager.findNearbyPickups(player.position, 3.2, 6);
+    this._nearbyLoot = this._nearbyPickups[0] || null;
 
     const interactPressed = this.inputManager.consumeInteract();
     if (this._nearbyDevice && interactPressed) {
@@ -1081,6 +1110,35 @@ export class GameEngine {
       if (!accepted) {
         this.lootManager.spawnPickup(picked.type, picked.x, picked.z, picked.weaponId, picked.y);
       }
+    }
+  }
+
+  _toggleBackpack() {
+    this._backpackOpen = !this._backpackOpen;
+    this.uiManager.setBackpackOpen(this._backpackOpen);
+    if (this._backpackOpen) {
+      this.inputManager.exitPointerLock();
+      this.uiManager.renderBackpack(this.playerController, this._nearbyPickups || []);
+    }
+  }
+
+  _dropWeapon(slotIdx) {
+    if (!this.playerController) return;
+    const dropped = this.playerController.dropWeapon(
+      typeof slotIdx === 'number' ? slotIdx : this.playerController.activeSlot
+    );
+    if (dropped) {
+      const fx = this.playerController.position.x - Math.sin(this.cameraManager.yaw) * 1.1;
+      const fz = this.playerController.position.z - Math.cos(this.cameraManager.yaw) * 1.1;
+      this.lootManager.spawnPickup(LootType.WEAPON, fx, fz, dropped.id);
+      this.uiManager.addKillFeed('DROPPED', WeaponDefs[dropped.id]?.shortName || dropped.id, 'GEAR');
+    }
+  }
+
+  _pickupItemById(id) {
+    const item = this.lootManager.getActiveItems().find((it) => it.id === id && it.active);
+    if (item) {
+      this._collectLootForPlayer(item);
     }
   }
 
@@ -1201,6 +1259,13 @@ export class GameEngine {
     const magPull = assistMode === 'HIGH' ? 0.55 : assistMode === 'MEDIUM' ? 0.35 : assistMode === 'LOW' ? 0.18 : 0;
     const magTarget = magPull > 0 ? this._findAimAssistTarget(0.085, def.range) : null;
 
+    const tracerColor =
+      def.id === 'BURST' ? 0xfb7185 :
+      def.id === 'SNIPER' ? 0xfef08a :
+      def.id === 'LMG' ? 0x38bdf8 :
+      0xffcf70;
+    this.effectsManager.spawnMuzzleFlash(this._muzzlePos, tracerColor);
+
     for (let p = 0; p < def.pellets; p += 1) {
       this.cameraManager.getAimDirection(this._aimDir);
       if (magTarget && def.pellets === 1) {
@@ -1230,7 +1295,7 @@ export class GameEngine {
         const remoteHit = this._findHitRemotePlayer(this._aimOrigin, this._aimDir, envDist);
         if (remoteHit) {
           this._hitPoint.copy(this._aimOrigin).addScaledVector(this._aimDir, remoteHit.dist);
-          this.effectsManager.spawnTracer(this._muzzlePos, this._hitPoint);
+          this.effectsManager.spawnTracer(this._muzzlePos, this._hitPoint, tracerColor);
           this.effectsManager.spawnImpact(this._hitPoint, 0xef4444, 4);
           const isHead = this._hitPoint.y - remoteHit.remote.position.y >= 1.38;
           this.netClient.sendWeaponFire({
@@ -1646,6 +1711,7 @@ export class GameEngine {
         aliveCount,
         totalPlayers,
         nearbyLoot: this._nearbyLoot,
+        nearbyPickups: this._nearbyPickups || [],
         nearbyDevice: this._nearbyDevice,
         nowMs,
         matchElapsed: this._matchElapsed,

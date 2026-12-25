@@ -18,6 +18,10 @@ export class CombatEffectsManager {
     this._sparks = [];
     this._sparkCursor = 0;
 
+    this._muzzleFlash = null;
+    this._muzzleLight = null;
+    this._muzzleLife = 0;
+
     this._tmpMid = new THREE.Vector3();
     this._tmpDir = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
@@ -36,11 +40,25 @@ export class CombatEffectsManager {
     });
 
     for (let i = 0; i < MAX_TRACERS; i += 1) {
-      const mesh = new THREE.Mesh(tracerGeo, tracerMat);
+      const mat = tracerMat.clone();
+      const mesh = new THREE.Mesh(tracerGeo, mat);
       mesh.visible = false;
       this._root.add(mesh);
-      this._tracers.push({ mesh, life: 0, maxLife: 0.08 });
+      this._tracers.push({ mesh, life: 0, maxLife: 0.085 });
     }
+    tracerMat.dispose();
+
+    const flashGeo = new THREE.OctahedronGeometry(0.18, 0);
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffdf7e,
+      transparent: true,
+      opacity: 0.92,
+    });
+    this._muzzleFlash = new THREE.Mesh(flashGeo, flashMat);
+    this._muzzleFlash.visible = false;
+    this._muzzleLight = new THREE.PointLight(0xffb84d, 4.5, 9, 1.8);
+    this._muzzleLight.visible = false;
+    this._root.add(this._muzzleFlash, this._muzzleLight);
 
     const sparkGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
     for (let i = 0; i < MAX_SPARKS; i += 1) {
@@ -59,7 +77,7 @@ export class CombatEffectsManager {
     this.sceneManager.addWorldObject(this._root);
   }
 
-  spawnTracer(startPos, endPos) {
+  spawnTracer(startPos, endPos, colorHex = 0xffd27d) {
     if (this._tracers.length === 0) return;
     const item = this._tracers[this._tracerCursor];
     this._tracerCursor = (this._tracerCursor + 1) % MAX_TRACERS;
@@ -71,11 +89,25 @@ export class CombatEffectsManager {
     this._tmpDir.normalize();
     this._tmpMid.copy(startPos).addScaledVector(this._tmpDir, len * 0.5);
 
+    item.mesh.material.color.setHex(colorHex);
     item.mesh.position.copy(this._tmpMid);
     item.mesh.scale.set(1, len, 1);
     item.mesh.quaternion.setFromUnitVectors(this._up, this._tmpDir);
     item.mesh.visible = true;
     item.life = item.maxLife;
+  }
+
+  spawnMuzzleFlash(pos, colorHex = 0xffcf70) {
+    if (!this._muzzleFlash || !this._muzzleLight) return;
+    this._muzzleFlash.position.copy(pos);
+    this._muzzleFlash.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    this._muzzleFlash.scale.setScalar(0.85 + Math.random() * 0.55);
+    this._muzzleFlash.material.color.setHex(colorHex);
+    this._muzzleFlash.visible = true;
+    this._muzzleLight.position.copy(pos);
+    this._muzzleLight.color.setHex(colorHex);
+    this._muzzleLight.visible = true;
+    this._muzzleLife = 0.055;
   }
 
   spawnImpact(pos, colorHex = 0xfbbf24, count = 4) {
@@ -98,6 +130,14 @@ export class CombatEffectsManager {
   }
 
   update(dt) {
+    if (this._muzzleLife > 0) {
+      this._muzzleLife -= dt;
+      if (this._muzzleLife <= 0) {
+        if (this._muzzleFlash) this._muzzleFlash.visible = false;
+        if (this._muzzleLight) this._muzzleLight.visible = false;
+      }
+    }
+
     for (let i = 0; i < this._tracers.length; i += 1) {
       const t = this._tracers[i];
       if (!t.mesh.visible) continue;

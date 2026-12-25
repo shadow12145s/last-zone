@@ -1,7 +1,49 @@
 /**
- * Deterministic procedural terrain height and biome helpers for VEYRON ISLAND.
+ * Deterministic procedural terrain height and biome helpers for LAST ZONE maps:
+ * - VEYRON_ISLAND: Coastal tropical-pine Battle Royale island
+ * - REDROCK_CANYON: Arid terracotta canyon mesas, desert oasis, and solar outpost
  * Shared identically by visual mesh generation and Rapier Heightfield physics.
  */
+
+export const MAP_DEFS = Object.freeze({
+  VEYRON_ISLAND: {
+    id: 'VEYRON_ISLAND',
+    name: 'VEYRON ISLAND',
+    shortName: 'VEYRON',
+    theme: 'ISLAND',
+    waterLevel: 0,
+    spawnX: 0,
+    spawnZ: 26,
+    desc: 'Coastal pine island with harbor, watchtower, village & bay.',
+  },
+  REDROCK_CANYON: {
+    id: 'REDROCK_CANYON',
+    name: 'REDROCK CANYON',
+    shortName: 'REDROCK',
+    theme: 'DESERT',
+    waterLevel: -0.6,
+    spawnX: 0,
+    spawnZ: 24,
+    desc: 'Golden sandstone mesas, oasis basin, solar relay & canyon outposts.',
+  },
+});
+
+export const MAP_IDS = Object.freeze(Object.keys(MAP_DEFS));
+
+let _activeMapId = 'VEYRON_ISLAND';
+
+export function setActiveMap(mapId) {
+  _activeMapId = MAP_DEFS[mapId] ? mapId : 'VEYRON_ISLAND';
+  return _activeMapId;
+}
+
+export function getActiveMapId() {
+  return _activeMapId;
+}
+
+export function getActiveMapDef() {
+  return MAP_DEFS[_activeMapId] || MAP_DEFS.VEYRON_ISLAND;
+}
 
 export const ISLAND_CONFIG = Object.freeze({
   size: 360,
@@ -83,19 +125,82 @@ export const ROAD_SEGMENTS = Object.freeze([
 ]);
 
 export function getRoadFactor(x, z) {
+  const segs = _activeMapId === 'REDROCK_CANYON' ? CANYON_ROADS : ROAD_SEGMENTS;
   let minDist = Infinity;
-  for (let i = 0; i < ROAD_SEGMENTS.length; i += 1) {
-    const [ax, az, bx, bz] = ROAD_SEGMENTS[i];
+  for (let i = 0; i < segs.length; i += 1) {
+    const [ax, az, bx, bz] = segs[i];
     const d = distToSegment(x, z, ax, az, bx, bz);
     if (d < minDist) minDist = d;
   }
   return 1 - smoothstep(2.4, 5.2, minDist);
 }
 
+const CANYON_ROADS = Object.freeze([
+  [0, 10, 58, -10],
+  [0, 10, -56, -24],
+  [0, 10, 6, 86],
+  [58, -10, 22, -74],
+  [-56, -24, 22, -74],
+  [6, 86, -64, 42],
+]);
+
 /**
- * Returns the exact terrain height of VEYRON ISLAND at world (x, z).
+ * Returns the exact terrain height of the active map at world (x, z).
  */
 export function getTerrainHeight(x, z) {
+  if (_activeMapId === 'REDROCK_CANYON') {
+    return _getRedrockHeight(x, z);
+  }
+  return _getVeyronHeight(x, z);
+}
+
+function _getRedrockHeight(x, z) {
+  const dist = Math.hypot(x, z);
+  const edgeMask = 1 - smoothstep(106, 162, dist + fbm(x * 0.012 + 7.2, z * 0.012 - 2.4, 2) * 16);
+
+  // Rolling desert dunes
+  const dunes = fbm(x * 0.016, z * 0.016, 3) * 6.5;
+  const ripple = Math.sin(x * 0.09 + z * 0.05) * 0.45;
+
+  // Stepped flat-topped sandstone mesas around perimeter
+  const mesaNW = smoothstep(38, 18, Math.hypot(x + 56, z + 52)) * 16.5;
+  const mesaNE = smoothstep(42, 20, Math.hypot(x - 62, z + 48)) * 14.2;
+  const mesaSW = smoothstep(36, 16, Math.hypot(x + 68, z - 44)) * 12.8;
+  const mesaRaw = Math.max(mesaNW, mesaNE, mesaSW);
+  // Quantize subtly for crisp canyon strata terraces
+  const mesaTerraced = Math.floor(mesaRaw / 3.8) * 3.8 + smoothstep(0.15, 0.85, (mesaRaw % 3.8) / 3.8) * 3.8;
+
+  // Oasis water basin (south-east valley)
+  const oasisDist = Math.hypot(x - 28, z - 44);
+  const oasisCut = Math.max(0, 1 - oasisDist / 26) * 6.6;
+
+  // Deep canyon gorge bisecting north-west
+  const gorgeDist = distToSegment(x, z, -24, -10, -2, -96);
+  const gorgeCut = (1 - smoothstep(4, 15, gorgeDist)) * 4.2;
+
+  let height = (4.8 + dunes + ripple + mesaTerraced - oasisCut - gorgeCut) * edgeMask + 22.0 * (1 - edgeMask) * 0.65;
+
+  // Flatten tactical outpost pads so buildings & solar array sit flush
+  const pads = [
+    { x: 0, z: 16, r: 22, h: 5.2 },       // Central Mesa Command Outpost
+    { x: 58, z: -10, r: 16, h: 6.4 },     // East Solar Relay Depot
+    { x: -56, z: -24, r: 15, h: 5.6 },    // West Canyon Checkpoint
+    { x: 22, z: -74, r: 16, h: 7.4 },     // North Ridge Signal Base
+    { x: -64, z: 42, r: 14, h: 5.8 },     // SW Fuel Bunker
+    { x: 6, z: 86, r: 14, h: 4.5 },       // South Gate Outpost
+  ];
+  for (let i = 0; i < pads.length; i += 1) {
+    const p = pads[i];
+    const pd = Math.hypot(x - p.x, z - p.z);
+    if (pd < p.r) {
+      const blend = 1 - smoothstep(p.r * 0.55, p.r, pd);
+      height = height * (1 - blend) + p.h * blend;
+    }
+  }
+  return height;
+}
+
+function _getVeyronHeight(x, z) {
   const dist = Math.hypot(x, z);
   const coastWarp = fbm(x * 0.015 + 3.1, z * 0.015 - 1.7, 2) * 18;
   const effectiveRadius = dist + coastWarp;

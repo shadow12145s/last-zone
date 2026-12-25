@@ -129,8 +129,8 @@
         <div class="ns-bottom-right">
           <button id="btn-game-modes" class="ns-map-card" type="button">
             <div class="ns-map-sky">
-              <span class="ns-map-name">VEYRON ISLAND</span>
-              <span class="ns-map-gear">SELECT MODE &#9662;</span>
+              <span id="menu-map-name" class="ns-map-name">VEYRON ISLAND</span>
+              <span class="ns-map-gear">SELECT MODE &amp; MAP &#9662;</span>
             </div>
             <div class="ns-map-strip">
               <strong id="menu-selected-mode">OFFLINE SOLO</strong>
@@ -153,6 +153,8 @@
           <div class="br-modes-header">
             <h2 class="br-modes-title">BATTLE ROYALE</h2>
             <div class="br-header-controls">
+              <button id="btn-map-veyron" class="br-tab-btn br-map-btn active" type="button" data-map="VEYRON_ISLAND">VEYRON</button>
+              <button id="btn-map-redrock" class="br-tab-btn br-map-btn" type="button" data-map="REDROCK_CANYON">REDROCK</button>
               <button id="btn-tab-offline" class="br-tab-btn active" type="button">OFFLINE</button>
               <button id="btn-tab-online" class="br-tab-btn" type="button">ONLINE 8P</button>
               <button id="btn-modes-back" class="br-back-square" type="button" aria-label="Back to Menu">&#8617;</button>
@@ -568,6 +570,7 @@
             </label>
           </div>
           <div class="menu-actions" style="margin-top: 16px;">
+            <button id="btn-open-hud-editor" class="btn btn-secondary" type="button">CUSTOMIZE HUD LAYOUT</button>
             <button id="btn-settings-close" class="btn btn-primary" type="button">SAVE &amp; CLOSE</button>
           </div>
         </div>
@@ -580,6 +583,7 @@
           <h2 class="section-title">PAUSED</h2>
           <div class="menu-actions">
             <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
+            <button id="btn-pause-hud-editor" class="btn btn-secondary" type="button">EDIT HUD</button>
             <button id="btn-pause-settings" class="btn btn-secondary" type="button">SETTINGS</button>
             <button id="btn-restart" class="btn btn-secondary" type="button">RESTART MATCH</button>
             <button id="btn-quit-menu" class="btn btn-ghost" type="button">MAIN MENU</button>
@@ -631,6 +635,20 @@
 
       <!-- Gameplay HUD (Fortnite-Inspired Battle Royale Island Layout) -->
       <div id="hud" class="hud hidden">
+        <!-- Interactive Drag-and-Drop HUD Editor Toolbar -->
+        <div id="hud-edit-toolbar" class="hud-edit-toolbar hidden">
+          <strong id="hud-edit-selected-label">SELECT CONTROL</strong>
+          <div class="hud-edit-actions">
+            <button id="btn-hud-scale-down" class="btn btn-secondary btn-sm" type="button">−</button>
+            <button id="btn-hud-scale-up" class="btn btn-secondary btn-sm" type="button">+</button>
+            <label class="hud-edit-opacity-wrap" title="HUD Opacity">
+              <span>ALPHA</span>
+              <input id="hud-edit-opacity" type="range" min="0.4" max="1" step="0.05" value="1" />
+            </label>
+            <button id="btn-hud-edit-reset" class="btn btn-ghost btn-sm" type="button">RESET</button>
+            <button id="btn-hud-edit-done" class="btn btn-primary btn-sm" type="button">SAVE &amp; DONE</button>
+          </div>
+        </div>
         <div id="damage-vignette" class="damage-vignette"></div>
         <div id="storm-vignette" class="storm-vignette"></div>
 
@@ -658,7 +676,7 @@
                 <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>
               </svg>
             </button>
-            <div id="zone-banner" class="zone-chip">
+            <div id="zone-banner" class="zone-chip" data-hud-id="zone">
               <span id="zone-status">ZONE</span>
               <span id="zone-timer">0:18</span>
             </div>
@@ -688,7 +706,7 @@
         </div>
 
         <!-- Top-Right Minimap + Eye Camera Button + Telemetry -->
-        <div class="hud-top-right fn-minimap-cluster">
+        <div class="hud-top-right fn-minimap-cluster" data-hud-id="minimap">
           <div class="ros-minimap-row">
             <button id="btn-hud-cam-eye" class="ros-eye-btn" type="button" aria-label="Toggle FPS/TPS Camera" title="Switch Camera (V)">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
@@ -733,18 +751,61 @@
 
         <button id="loot-prompt" class="loot-prompt hidden" type="button">[E] PICK UP</button>
 
-        <!-- Bottom-Center Combat Bar (ROS / PUBG Mobile Style: Meds + Shield/HP + Squad + Weapons) -->
+        <!-- PUBG-Style Nearby Ground Loot Pickup Panel -->
+        <div id="pickup-list" class="pubg-pickup-list hidden" data-hud-id="pickup" aria-label="Nearby Ground Loot"></div>
+
+        <!-- PUBG-Style Tactical Backpack Drawer (Toggle: B / TAB / Bag Icon) -->
+        <div id="backpack-drawer" class="pubg-backpack-overlay hidden" aria-label="Tactical Backpack">
+          <div class="pubg-backpack-panel">
+            <div class="pubg-bp-header">
+              <div>
+                <span class="brand-kicker">TACTICAL GEAR</span>
+                <h3>BACKPACK</h3>
+              </div>
+              <button id="btn-backpack-close" class="btn btn-secondary btn-sm" type="button">CLOSE [B]</button>
+            </div>
+            <div class="pubg-bp-grid">
+              <div class="pubg-bp-col">
+                <div class="pubg-bp-col-title">GROUND LOOT</div>
+                <div id="bp-ground-list" class="pubg-bp-list"></div>
+              </div>
+              <div class="pubg-bp-col">
+                <div class="pubg-bp-col-title">SUPPLIES</div>
+                <div id="bp-supplies-list" class="pubg-bp-list"></div>
+              </div>
+              <div class="pubg-bp-col">
+                <div class="pubg-bp-col-title">WEAPONS</div>
+                <div id="bp-weapons-list" class="pubg-bp-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom-Center Combat Bar (PUBG Mobile Style: Bag + Meds + Drop + Slim HP + Weapon Cards) -->
         <div class="ros-combat-dock">
-          <div class="ros-combat-row">
+          <div class="ros-combat-row" data-hud-id="consumables">
+            <button id="btn-hud-backpack" class="ros-cons-pill pubg-bag-btn" data-hud-id="backpack" type="button" title="Open Backpack [B]">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M9 5a3 3 0 0 1 6 0M5 9a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9z"/>
+                <path d="M8 13h8"/>
+              </svg>
+              <strong id="hud-bag-count">2</strong>
+            </button>
             <button id="btn-use-medkit" class="ros-cons-pill" type="button" title="Use Medkit [H]">
               <span class="cons-key">+</span> MED <strong id="hud-medkits">1</strong>
             </button>
             <button id="btn-use-shield" class="ros-cons-pill" type="button" title="Charge Shield [G]">
               <span class="cons-key">&#9737;</span> SHLD <strong id="hud-shields">1</strong>
             </button>
+            <button id="btn-hud-drop" class="ros-cons-pill pubg-drop-btn" data-hud-id="drop" type="button" title="Drop Active Weapon [X]" aria-label="Drop Active Weapon">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>
+              </svg>
+              <span>DROP</span>
+            </button>
           </div>
 
-          <div class="fn-vitals-dock ros-center-vitals">
+          <div class="fn-vitals-dock ros-center-vitals" data-hud-id="vitals">
             <div class="fn-bar-row">
               <span class="fn-bar-icon fn-shield-icon">&#9737;</span>
               <div class="fn-bar-track"><div id="bar-shield" class="bar-fill fn-bar-shield"></div></div>
@@ -759,28 +820,37 @@
 
           <div id="hud-teammates" class="ros-teammates-row hidden"></div>
 
-          <div class="fn-hotbar-row">
-            <button id="slot-btn-0" class="weapon-slot fn-slot-tile active" type="button">
-              <span class="slot-idx">1</span>
-              <span id="slot-name-0" class="slot-name">K9-TAC</span>
+          <!-- PUBG Mobile Style Wide Weapon Switch Cards -->
+          <div class="fn-hotbar-row pubg-weapon-deck" data-hud-id="hotbar">
+            <button id="slot-btn-0" class="weapon-slot pubg-weapon-card active" type="button">
+              <span class="pubg-w-accent" id="slot-accent-0"></span>
+              <span class="pubg-w-top">
+                <span class="slot-idx">1</span>
+                <span id="slot-name-0" class="slot-name">K9-TAC</span>
+              </span>
+              <span id="slot-icon-0" class="pubg-w-icon" aria-hidden="true"></span>
               <span id="slot-ammo-0" class="slot-ammo">35/105</span>
             </button>
-            <button id="slot-btn-1" class="weapon-slot fn-slot-tile" type="button">
-              <span class="slot-idx">2</span>
-              <span id="slot-name-1" class="slot-name">EMPTY</span>
+            <button id="slot-btn-1" class="weapon-slot pubg-weapon-card" type="button">
+              <span class="pubg-w-accent" id="slot-accent-1"></span>
+              <span class="pubg-w-top">
+                <span class="slot-idx">2</span>
+                <span id="slot-name-1" class="slot-name">EMPTY</span>
+              </span>
+              <span id="slot-icon-1" class="pubg-w-icon" aria-hidden="true"></span>
               <span id="slot-ammo-1" class="slot-ammo">--</span>
             </button>
           </div>
         </div>
 
         <div id="hud-pointer-hint" class="pointer-hint">
-          Click viewport to lock mouse (LMB Fire / RMB Aim) &bull; F Fire &bull; R Reload &bull; V Cam &bull; ESC Pause
+          LMB Fire &bull; RMB Aim &bull; R Reload &bull; E Loot &bull; B Bag &bull; X Drop &bull; V Cam &bull; ESC Pause
         </div>
 
         <!-- Mobile Translucent Circular Combat Controls -->
         <div id="touch-controls" class="touch-controls hidden">
           <div id="joystick-zone" class="joystick-zone">
-            <div id="joystick-base" class="joystick-base">
+            <div id="joystick-base" class="joystick-base" data-hud-id="joystick">
               <div id="joystick-knob" class="joystick-knob"></div>
             </div>
           </div>
@@ -789,32 +859,32 @@
           <div id="camera-drag-zone" class="camera-drag-zone"></div>
 
           <div class="touch-actions">
-            <button id="btn-touch-cam" class="touch-btn touch-btn-xs" type="button" aria-label="Switch Camera">
+            <button id="btn-touch-cam" class="touch-btn touch-btn-xs" data-hud-id="cam" type="button" aria-label="Switch Camera">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>
               </svg>
             </button>
-            <button id="btn-touch-reload" class="touch-btn touch-btn-xs" type="button" aria-label="Reload Weapon">
+            <button id="btn-touch-reload" class="touch-btn touch-btn-xs" data-hud-id="reload" type="button" aria-label="Reload Weapon">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                 <path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>
               </svg>
             </button>
-            <button id="btn-touch-aim" class="touch-btn touch-btn-sm" type="button" aria-label="Aim">
+            <button id="btn-touch-aim" class="touch-btn touch-btn-sm" data-hud-id="aim" type="button" aria-label="Aim">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
               </svg>
             </button>
-            <button id="btn-touch-sprint" class="touch-btn touch-btn-sm" type="button" aria-label="Toggle Sprint">
+            <button id="btn-touch-sprint" class="touch-btn touch-btn-sm" data-hud-id="sprint" type="button" aria-label="Toggle Sprint">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M13 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 21l3-6 3 2v5M10 15l2-5 4 2 3-2"/>
               </svg>
             </button>
-            <button id="btn-touch-jump" class="touch-btn touch-btn-sm" type="button" aria-label="Jump">
+            <button id="btn-touch-jump" class="touch-btn touch-btn-sm" data-hud-id="jump" type="button" aria-label="Jump">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                 <path d="M12 19V5M6 11l6-6 6 6"/>
               </svg>
             </button>
-            <button id="btn-touch-fire" class="touch-btn touch-btn-fire" type="button" aria-label="Fire Weapon">
+            <button id="btn-touch-fire" class="touch-btn touch-btn-fire" data-hud-id="fire" type="button" aria-label="Fire Weapon">
               <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true">
                 <path d="M14.5 3.5c1.5 0 4.5 2 4.5 6.5 0 3-2 5.5-2 5.5l-1.5 4.5h-5l-1.5-4.5S7 13 7 10c0-4.5 3-6.5 4.5-6.5h3z"/>
               </svg>
