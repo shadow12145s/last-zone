@@ -2493,8 +2493,8 @@ select:focus-visible {
   top: max(12px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 80;
-  background: rgba(9, 13, 20, 0.94);
+  z-index: 120;
+  background: rgba(9, 13, 20, 0.96);
   border: 1.5px solid #2ee6a6;
   border-radius: 8px;
   padding: 8px 14px;
@@ -2526,6 +2526,33 @@ select:focus-visible {
 .hud-edit-opacity-wrap input[type='range'] {
   width: 68px;
   accent-color: #2ee6a6;
+}
+.hud.hud-editing .camera-drag-zone,
+.hud.hud-editing .camera-drag-zone-left,
+.hud.hud-editing .joystick-zone {
+  pointer-events: none !important;
+}
+.hud.hud-editing .touch-controls,
+.hud.hud-editing .ros-combat-dock,
+.hud.hud-editing .hud-top-left {
+  z-index: 90;
+}
+.hud.hud-editing [data-hud-id] {
+  pointer-events: auto !important;
+  cursor: grab !important;
+  outline: 1.5px dashed rgba(56, 189, 248, 0.85);
+  outline-offset: 2px;
+  touch-action: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.hud.hud-editing [data-hud-id] button,
+.hud.hud-editing [data-hud-id] * {
+  pointer-events: none;
+}
+.hud.hud-editing [data-hud-id].hud-edit-selected {
+  outline: 2px solid #2ee6a6 !important;
+  box-shadow: 0 0 18px rgba(46, 230, 166, 0.45);
 }
 
 /* PUBG Mobile Style Weapon Deck, Pickup List, Bag & Drop Controls */
@@ -2724,17 +2751,6 @@ select:focus-visible {
 .hud.hud-editing {
   background: rgba(5, 10, 18, 0.55);
   z-index: 70;
-}
-.hud.hud-editing [data-hud-id] {
-  pointer-events: auto !important;
-  cursor: grab !important;
-  outline: 1.5px dashed rgba(56, 189, 248, 0.75);
-  outline-offset: 2px;
-  touch-action: none !important;
-}
-.hud.hud-editing [data-hud-id].hud-edit-selected {
-  outline: 2px solid #2ee6a6 !important;
-  box-shadow: 0 0 18px rgba(46, 230, 166, 0.45);
 }
 .br-map-btn.active {
   background: #f59e0b;

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight, seededRandom } from './TerrainNoise.js';
 import { WEAPON_IDS, WeaponDefs } from '../weapons/WeaponDefs.js';
-import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 
 export const LootType = Object.freeze({
   WEAPON: 'WEAPON',
@@ -88,16 +87,20 @@ export class LootManager {
 
   _initSharedAssets() {
     this._sharedGeos = {
-      weaponBody: new THREE.BoxGeometry(0.75, 0.2, 0.16),
+      weaponBody: new THREE.BoxGeometry(0.11, 0.14, 0.56),
+      weaponBarrel: new THREE.CylinderGeometry(0.022, 0.025, 0.42, 6),
+      weaponStock: new THREE.BoxGeometry(0.08, 0.16, 0.24),
       box: new THREE.BoxGeometry(0.46, 0.38, 0.46),
-      ring: new THREE.RingGeometry(0.42, 0.56, 16),
+      ring: new THREE.RingGeometry(0.42, 0.56, 14),
     };
+    this._sharedGeos.weaponBarrel.rotateX(Math.PI * 0.5);
     this._sharedGeos.ring.rotateX(-Math.PI / 2);
 
     this._sharedMats = {
       medkit: new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5, flatShading: true }),
       shield: new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.4, flatShading: true }),
       ammo: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.6, flatShading: true }),
+      gunDark: new THREE.MeshStandardMaterial({ color: 0x161d28, roughness: 0.45, metalness: 0.65, flatShading: true }),
       ringMed: new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.65 }),
       ringShield: new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.65 }),
       ringAmmo: new THREE.MeshBasicMaterial({ color: 0xeab308, side: THREE.DoubleSide, transparent: true, opacity: 0.65 }),
@@ -132,9 +135,15 @@ export class LootManager {
 
     if (type === LootType.WEAPON) {
       const def = WeaponDefs[weaponId] || WeaponDefs.AR;
-      itemMesh = buildWeaponMesh(def.id);
-      itemMesh.scale.setScalar(1.05);
-      itemMesh.rotation.z = 0.22;
+      // Fast shared-geometry 3-part gun silhouette for ground loot (saves 450+ draw calls on mobile!)
+      itemMesh = new THREE.Group();
+      const body = new THREE.Mesh(this._sharedGeos.weaponBody, this._sharedMats[`weapon_${def.id}`]);
+      const barrel = new THREE.Mesh(this._sharedGeos.weaponBarrel, this._sharedMats.gunDark);
+      barrel.position.set(0, 0.025, -0.34);
+      const stock = new THREE.Mesh(this._sharedGeos.weaponStock, this._sharedMats.gunDark);
+      stock.position.set(0, -0.02, 0.28);
+      itemMesh.add(body, barrel, stock);
+      itemMesh.rotation.z = 0.2;
       ringMesh = new THREE.Mesh(this._sharedGeos.ring, this._sharedMats[`ring_${def.id}`]);
       label = def.name;
     } else if (type === LootType.MEDKIT) {
@@ -152,7 +161,7 @@ export class LootManager {
     }
 
     itemMesh.position.y = 0.55;
-    itemMesh.castShadow = true;
+    itemMesh.castShadow = false;
     ringMesh.position.y = 0.08;
     group.add(itemMesh, ringMesh);
     this._root.add(group);
@@ -231,36 +240,25 @@ export class LootManager {
     const item = this._items[idx];
     item.active = false;
     this._root.remove(item.group);
-    if (item.type === LootType.WEAPON && item.itemMesh) {
-      item.itemMesh.traverse((c) => {
-        c.geometry?.dispose?.();
-        if (Array.isArray(c.material)) c.material.forEach((m) => m?.dispose?.());
-        else c.material?.dispose?.();
-      });
-    }
     this._items.splice(idx, 1);
     return item;
   }
 
-  update(elapsedTime) {
+  update(elapsedTime, playerPos = null) {
     for (let i = 0; i < this._items.length; i += 1) {
       const item = this._items[i];
       if (!item.active) continue;
+      if (playerPos) {
+        const dx = item.x - playerPos.x;
+        const dz = item.z - playerPos.z;
+        if (dx * dx + dz * dz > 7225) continue; // skip > 85m bob/spin CPU work
+      }
       item.itemMesh.rotation.y = elapsedTime * 1.8 + item.phase;
       item.itemMesh.position.y = 0.55 + Math.sin(elapsedTime * 2.6 + item.phase) * 0.1;
     }
   }
 
   dispose() {
-    for (const item of this._items) {
-      if (item.type === LootType.WEAPON && item.itemMesh) {
-        item.itemMesh.traverse((c) => {
-          c.geometry?.dispose?.();
-          if (Array.isArray(c.material)) c.material.forEach((m) => m?.dispose?.());
-          else c.material?.dispose?.();
-        });
-      }
-    }
     this._items = [];
     this._root.clear();
     if (this._root.parent) {

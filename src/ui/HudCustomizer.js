@@ -1,8 +1,8 @@
 /**
  * Interactive drag-and-drop HUD Layout Editor for LAST ZONE V1.0.
- * Lets players drag any major HUD cluster / touch control anywhere on screen,
- * resize individual elements (0.65x - 1.45x), reset defaults, and persist
- * exact offsets in settings (localStorage).
+ * Fixes touch accuracy by compensating for parent CSS scale transforms,
+ * suppressing underlying button clicks while editing, showing a sample
+ * pickup preview card, and persisting exact (x, y, scale) offsets.
  */
 export class HudCustomizer {
   constructor(hudRoot, toolbarEls, onSave) {
@@ -16,6 +16,7 @@ export class HudCustomizer {
     this.btnDone = toolbarEls.btnDone;
     this.onSave = onSave;
     this.onOpacityChange = toolbarEls.onOpacityChange;
+    this.onActiveChange = toolbarEls.onActiveChange;
 
     this.active = false;
     this.positions = {};
@@ -23,6 +24,7 @@ export class HudCustomizer {
     this._dragging = null;
     this._items = [];
     this._listeners = [];
+    this._pickupPlaceholderAdded = false;
   }
 
   init(savedPositions = {}) {
@@ -40,23 +42,61 @@ export class HudCustomizer {
     this._listeners.push({ target, ev, fn, opts });
   }
 
+  _getParentScaleFactor(el) {
+    if (!el || typeof window === 'undefined' || !window.getComputedStyle) return 1;
+    let node = el.parentElement;
+    let totalScale = 1;
+    while (node && node !== this.hudRoot && node !== document.body) {
+      const tr = window.getComputedStyle(node).transform;
+      if (tr && tr.startsWith('matrix(')) {
+        const parts = tr.slice(7, -1).split(',').map(Number);
+        if (parts.length >= 4 && Number.isFinite(parts[0]) && parts[0] > 0.1) {
+          totalScale *= parts[0];
+        }
+      }
+      node = node.parentElement;
+    }
+    return Math.max(0.4, totalScale);
+  }
+
   _bindToolbar() {
-    this._listen(this.btnScaleDown, 'click', () => this._nudgeSelectedScale(-0.1));
-    this._listen(this.btnScaleUp, 'click', () => this._nudgeSelectedScale(0.1));
+    this._listen(this.btnScaleDown, 'click', (e) => {
+      e.stopPropagation();
+      this._nudgeSelectedScale(-0.1);
+    });
+    this._listen(this.btnScaleUp, 'click', (e) => {
+      e.stopPropagation();
+      this._nudgeSelectedScale(0.1);
+    });
     this._listen(this.opacityInput, 'input', () => {
       const val = Number(this.opacityInput?.value ?? 1);
       this.hudRoot?.style.setProperty('--hud-opacity', String(val));
       this.onOpacityChange?.(val);
     });
-    this._listen(this.btnReset, 'click', () => {
+    this._listen(this.btnReset, 'click', (e) => {
+      e.stopPropagation();
       this.positions = {};
       this.applyAll();
       if (this.labelEl) this.labelEl.textContent = 'RESET TO DEFAULT';
     });
-    this._listen(this.btnDone, 'click', () => {
+    this._listen(this.btnDone, 'click', (e) => {
+      e.stopPropagation();
       this.close();
       this.onSave?.({ ...this.positions });
     });
+
+    // Block accidental clicks on buttons while editing HUD layout
+    this._listen(
+      this.hudRoot,
+      'click',
+      (e) => {
+        if (!this.active) return;
+        if (this.toolbar?.contains(e.target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true
+    );
 
     for (const el of this._items) {
       const id = el.getAttribute('data-hud-id');
@@ -69,6 +109,7 @@ export class HudCustomizer {
           e.stopPropagation();
           this._select(id);
           const cur = this.positions[id] || { x: 0, y: 0, scale: 1 };
+          const parentScale = this._getParentScaleFactor(el);
           el.setPointerCapture?.(e.pointerId);
           this._dragging = {
             id,
@@ -78,6 +119,7 @@ export class HudCustomizer {
             startY: e.clientY,
             origX: cur.x || 0,
             origY: cur.y || 0,
+            parentScale,
           };
         },
         { passive: false }
@@ -89,12 +131,13 @@ export class HudCustomizer {
         (e) => {
           if (!this._dragging || e.pointerId !== this._dragging.pointerId) return;
           e.preventDefault();
-          const dx = e.clientX - this._dragging.startX;
-          const dy = e.clientY - this._dragging.startY;
+          e.stopPropagation();
+          const dx = (e.clientX - this._dragging.startX) / this._dragging.parentScale;
+          const dy = (e.clientY - this._dragging.startY) / this._dragging.parentScale;
           const prev = this.positions[this._dragging.id] || { x: 0, y: 0, scale: 1 };
           this.positions[this._dragging.id] = {
-            x: Math.round(Math.max(-360, Math.min(360, this._dragging.origX + dx))),
-            y: Math.round(Math.max(-280, Math.min(280, this._dragging.origY + dy))),
+            x: Math.round(Math.max(-420, Math.min(420, this._dragging.origX + dx))),
+            y: Math.round(Math.max(-320, Math.min(320, this._dragging.origY + dy))),
             scale: prev.scale ?? 1,
           };
           this._applyOne(this._dragging.el, this._dragging.id);
@@ -156,11 +199,22 @@ export class HudCustomizer {
 
   open() {
     this.active = true;
+    this.onActiveChange?.(true);
     this.hudRoot?.classList.remove('hidden');
     this.hudRoot?.classList.add('hud-editing');
     this.toolbar?.classList.remove('hidden');
     this.hudRoot?.querySelector('#touch-controls')?.classList.remove('hidden');
-    this.hudRoot?.querySelector('#pickup-list')?.classList.remove('hidden');
+
+    const pickupEl = this.hudRoot?.querySelector('#pickup-list');
+    if (pickupEl) {
+      pickupEl.classList.remove('hidden');
+      if (pickupEl.children.length === 0) {
+        pickupEl.innerHTML =
+          '<div class="pubg-pickup-row"><span>SAMPLE: VX-47 RIFLE</span><span class="pubg-pickup-key">E</span></div>';
+        this._pickupPlaceholderAdded = true;
+      }
+    }
+
     if (this._items[0]) {
       this._select(this._items[0].getAttribute('data-hud-id'));
     }
@@ -174,6 +228,15 @@ export class HudCustomizer {
     for (const el of this._items) {
       el.classList.remove('hud-edit-selected');
     }
+    if (this._pickupPlaceholderAdded) {
+      const pickupEl = this.hudRoot?.querySelector('#pickup-list');
+      if (pickupEl) {
+        pickupEl.innerHTML = '';
+        pickupEl.classList.add('hidden');
+      }
+      this._pickupPlaceholderAdded = false;
+    }
+    this.onActiveChange?.(false);
   }
 
   dispose() {

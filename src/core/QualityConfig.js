@@ -3,33 +3,33 @@ const SETTINGS_KEY = 'last_zone_settings_v2';
 export const QualityPresets = Object.freeze({
   LOW: {
     label: 'LOW',
-    maxPixelRatio: 1.25,
-    shadowMapSize: 1024,
+    maxPixelRatio: 1.0,
+    shadowMapSize: 512,
     shadowsEnabled: false,
-    fogDensity: 0.0042,
-    farClip: 620,
+    fogDensity: 0.0044,
+    farClip: 580,
   },
   MEDIUM: {
     label: 'MEDIUM',
-    maxPixelRatio: 1.75,
+    maxPixelRatio: 1.5,
     shadowMapSize: 1024,
     shadowsEnabled: true,
     fogDensity: 0.0036,
-    farClip: 760,
+    farClip: 740,
   },
   HIGH: {
     label: 'HIGH',
-    maxPixelRatio: 2.25,
+    maxPixelRatio: 2.0,
     shadowMapSize: 2048,
     shadowsEnabled: true,
     fogDensity: 0.003,
-    farClip: 900,
+    farClip: 880,
   },
 });
 
 export function loadUserSettings(defaultIsMobile) {
   const defaults = {
-    qualityPreset: 'HIGH',
+    qualityPreset: defaultIsMobile ? 'MEDIUM' : 'HIGH',
     mouseSensitivity: 0.0022,
     mobileSensitivity: 0.0042,
     tpsDistance: 3.35,

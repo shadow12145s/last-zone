@@ -212,6 +212,14 @@ export class GameEngine {
           ...(Number.isFinite(opacity) ? { hudOpacity: opacity } : {}),
         });
       },
+      onHudEditActiveChange: (editing) => {
+        if (editing) {
+          this.inputManager?.setEnabled(false);
+          this.inputManager?.exitPointerLock();
+        } else if (this.stateManager.isSimulating()) {
+          this.inputManager?.setEnabled(true);
+        }
+      },
       onImportCustomSong: async (file) => {
         const res = await this.audioManager.loadCustomSongFile(file);
         this.uiManager.syncTrackInfo(this.audioManager.getTrackInfo(), res.ok ? null : res.reason);
@@ -1613,7 +1621,7 @@ export class GameEngine {
         this._processZoneDamage(dt);
       }
 
-      this.lootManager.update(this._elapsedTime);
+      this.lootManager.update(this._elapsedTime, this.playerController.position);
       this._updateAimAssist(dt);
       this.zoneDevices?.update(dt);
       this.effectsManager.update(dt);

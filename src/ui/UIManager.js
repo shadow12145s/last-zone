@@ -299,6 +299,9 @@ export class UIManager {
         onOpacityChange: (val) => {
           if (this.elements.settingHudOpacity) this.elements.settingHudOpacity.value = String(val);
         },
+        onActiveChange: (editing) => {
+          this._handlers.onHudEditActiveChange?.(editing);
+        },
       },
       (positions) => {
         const opacity = Number(this.elements.hudEditOpacity?.value ?? this.quality.settings?.hudOpacity ?? 1);
@@ -309,6 +312,10 @@ export class UIManager {
     this._bakeMatchmakingRadarMap();
     this._mmSearchStartedAt = 0;
     this._lastHudUpdate = 0;
+    this._lastPickupKey = '';
+    this._lastBackpackKey = '';
+    this._lastMatesKey = '';
+    this._lastSlotIcons = ['', ''];
     this._fpsFrames = 0;
     this._fpsElapsed = 0;
     this._currentFps = 60;
@@ -1139,6 +1146,12 @@ export class UIManager {
   renderBackpack(player, nearbyPickups = []) {
     if (!player || !this.elements.backpackDrawer || this.elements.backpackDrawer.classList.contains('hidden')) return;
 
+    const wKey = player.slots.map((w, i) => (w ? `${i}:${w.id}:${w.mag}:${w.reserve}:${player.activeSlot === i}` : `${i}:_`)).join('|');
+    const gKey = nearbyPickups.map((it) => it.id).join(',');
+    const bpKey = `${wKey}#${player.medkits},${player.shields}#${gKey}`;
+    if (bpKey === this._lastBackpackKey) return;
+    this._lastBackpackKey = bpKey;
+
     if (this.elements.bpWeaponsList) {
       this.elements.bpWeaponsList.innerHTML = '';
       for (let i = 0; i < 2; i += 1) {
@@ -1211,7 +1224,12 @@ export class UIManager {
   renderPickupList(nearbyPickups = []) {
     const el = this.elements.pickupList;
     if (!el || this.hudCustomizer?.active) return;
-    if (!nearbyPickups || nearbyPickups.length === 0) {
+    const key = nearbyPickups && nearbyPickups.length > 0
+      ? nearbyPickups.slice(0, 4).map((i) => i.id).join(',')
+      : '';
+    if (key === this._lastPickupKey) return;
+    this._lastPickupKey = key;
+    if (!key) {
       el.classList.add('hidden');
       return;
     }
@@ -1374,12 +1392,18 @@ export class UIManager {
         if (w) {
           const def = WeaponDefs[w.id];
           if (nameEl) nameEl.textContent = def.shortName;
-          if (iconEl) iconEl.innerHTML = getWeaponSvg(def.id);
+          if (iconEl && this._lastSlotIcons[i] !== def.id) {
+            this._lastSlotIcons[i] = def.id;
+            iconEl.innerHTML = getWeaponSvg(def.id);
+          }
           if (accentEl) accentEl.style.background = `#${def.rarityColor.toString(16).padStart(6, '0')}`;
           if (ammoEl) ammoEl.textContent = `${w.mag}/${w.reserve}`;
         } else {
           if (nameEl) nameEl.textContent = 'EMPTY';
-          if (iconEl) iconEl.innerHTML = '';
+          if (iconEl && this._lastSlotIcons[i] !== '') {
+            this._lastSlotIcons[i] = '';
+            iconEl.innerHTML = '';
+          }
           if (accentEl) accentEl.style.background = 'rgba(255,255,255,0.16)';
           if (ammoEl) ammoEl.textContent = '--';
         }

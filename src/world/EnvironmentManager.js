@@ -132,7 +132,7 @@ export class EnvironmentManager {
   }
 
   _buildWater() {
-    const waterGeo = new THREE.PlaneGeometry(1400, 1400, 48, 48);
+    const waterGeo = new THREE.PlaneGeometry(1400, 1400, 20, 20);
     waterGeo.rotateX(-Math.PI / 2);
 
     const isDesert = getActiveMapId() === 'REDROCK_CANYON';
