@@ -1,11 +1,22 @@
-# LAST ZONE V1.0 — Render Blueprint (Node.js + Express + Socket.IO + Vite Client)
-# Serves both the built frontend (dist/) and authoritative Socket.IO multiplayer server.
+# LAST ZONE V1.0 — Render Blueprint
+# 1) last-zone-online: Node.js + Express + Socket.IO Web Service (Online 8P + Offline + Frontend)
+# 2) last-zone: Static Site frontend build (Offline Solo & Training + external server option)
 services:
   - type: web
     name: last-zone
+    runtime: static
+    buildCommand: pnpm install && pnpm run test:phase1 && pnpm run test:br && pnpm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: last-zone-online
     runtime: node
     plan: free
-    buildCommand: pnpm install && pnpm run test:phase1 && pnpm run test:br && pnpm run test:online && pnpm run build
+    buildCommand: pnpm install && pnpm test && pnpm run build
     startCommand: pnpm start
     healthCheckPath: /api/health
     envVars:
