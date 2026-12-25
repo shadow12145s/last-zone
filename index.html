@@ -323,21 +323,80 @@
         </footer>
       </div>
 
-      <!-- Online Matchmaking Screen -->
-      <div id="screen-matchmaking" class="overlay-screen">
-        <div class="panel panel-compact">
-          <div class="brand-tag">ONLINE MATCHMAKING</div>
-          <h2 class="section-title">SEARCHING FOR MATCH</h2>
-          <div class="mm-stats">
-            <div><span>MODE</span><strong id="mm-mode">ONLINE SOLO</strong></div>
-            <div><span>MAP</span><strong>VEYRON ISLAND</strong></div>
-            <div><span>PLAYERS</span><strong id="mm-players">0 / 8</strong></div>
-            <div><span>STATUS</span><strong id="mm-status">CONNECTING...</strong></div>
+      <!-- Online Matchmaking Screen (Tactical Radar & Operator Layout) -->
+      <div id="screen-matchmaking" class="stage-overlay">
+        <header class="eft-mm-topbar">
+          <div class="eft-mm-meta">
+            <div class="eft-meta-chip">
+              <span>TYPE</span>
+              <strong>BATTLE ROYALE</strong>
+            </div>
+            <div class="eft-meta-chip eft-chip-green">
+              <span>MODE</span>
+              <strong id="mm-mode">ONLINE SOLO</strong>
+            </div>
+            <div class="eft-meta-chip eft-chip-amber">
+              <span>LOCATION</span>
+              <strong>VEYRON ISLAND</strong>
+            </div>
+            <div class="eft-meta-chip">
+              <span>PLAYERS</span>
+              <strong id="mm-players">0 / 8</strong>
+            </div>
           </div>
+
+          <button id="btn-mm-cancel" class="eft-cancel-btn" type="button">CANCEL</button>
+        </header>
+
+        <div class="eft-mm-title-center">SEARCHING MATCH</div>
+
+        <div class="eft-mm-operator-badge">
+          <span class="eft-op-icon">&#9733;</span>
+          <span id="mm-operator-name">RAIDER-101</span>
+          <span class="eft-op-lvl">[LVL <strong id="mm-operator-lvl">1</strong>]</span>
+        </div>
+
+        <!-- Right-Side Topographic Radar Map with Animated Green Scan -->
+        <div class="eft-radar-panel" aria-hidden="true">
+          <canvas id="mm-map-canvas" width="320" height="320"></canvas>
+          <div class="eft-radar-grid"></div>
+          <div class="eft-radar-scanline"></div>
+          <div class="eft-radar-pin">VEYRON ISLAND // DROP ZONE</div>
+        </div>
+
+        <!-- Bottom-Right Live Tasks / Objectives -->
+        <aside class="eft-tasks-panel" aria-label="Active Match Objectives">
+          <div class="eft-task-row">
+            <div>
+              <strong>Operation: Veyron Drop</strong>
+              <small>Finish matches on Veyron Island</small>
+            </div>
+            <span id="mm-task-matches" class="eft-task-pct">0/3</span>
+          </div>
+          <div class="eft-task-row">
+            <div>
+              <strong>Tactical Eliminations</strong>
+              <small>Eliminate opponents in Combat</small>
+            </div>
+            <span id="mm-task-kills" class="eft-task-pct">0 KILLS</span>
+          </div>
+          <div class="eft-task-row">
+            <div>
+              <strong>Victory Royale Streak</strong>
+              <small>Outlast all contenders &amp; survive</small>
+            </div>
+            <span id="mm-task-wins" class="eft-task-pct">0 WINS</span>
+          </div>
+        </aside>
+
+        <!-- Bottom-Center Live Connection & Timer Status -->
+        <div class="eft-mm-status-footer">
+          <div class="eft-status-line">
+            <span id="mm-status">CONNECTING...</span>
+            <span id="mm-timer">(00:00)</span>
+          </div>
+          <div class="eft-spinner"></div>
           <p id="mm-feedback" class="status-feedback hidden"></p>
-          <div class="menu-actions" style="margin-top: 14px;">
-            <button id="btn-mm-cancel" class="btn btn-ghost" type="button">CANCEL MATCHMAKING</button>
-          </div>
         </div>
       </div>
 

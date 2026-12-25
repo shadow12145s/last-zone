@@ -106,6 +106,7 @@ export class GameEngine {
     this._unsubscribeState = this.stateManager.subscribe((nextState) => {
       this.uiManager.applyGameState(nextState);
       this.lobbyStage?.setWideSquadView(nextState === GameState.LOBBY);
+      this.lobbyStage?.setMatchmakingView(nextState === GameState.MATCHMAKING);
       this._syncMusicForState(nextState);
     });
 
@@ -1427,6 +1428,9 @@ export class GameEngine {
       this.lobbyStage?.update(dt, this.cameraManager.camera);
       this.environmentManager?.update(this._elapsedTime);
       this.sceneManager.updateSunTarget(14, 12);
+      if (this.stateManager.is(GameState.MATCHMAKING)) {
+        this.uiManager.tickMatchmakingTimer();
+      }
     }
 
     this.rendererManager.render(this.sceneManager.scene, this.cameraManager.camera);

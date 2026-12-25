@@ -1,6 +1,7 @@
 import { GameState } from '../core/GameState.js';
 import { CharacterSkins, LiveEventsData, NewsFeedData } from '../core/ProfileStore.js';
 import { WeaponDefs } from '../weapons/WeaponDefs.js';
+import { ISLAND_CONFIG, getRoadFactor, getTerrainHeight } from '../world/TerrainNoise.js';
 import { MinimapRenderer } from './MinimapRenderer.js';
 
 const MODE_LABELS = Object.freeze({
@@ -104,7 +105,14 @@ export class UIManager {
       mmMode: document.getElementById('mm-mode'),
       mmPlayers: document.getElementById('mm-players'),
       mmStatus: document.getElementById('mm-status'),
+      mmTimer: document.getElementById('mm-timer'),
       mmFeedback: document.getElementById('mm-feedback'),
+      mmMapCanvas: document.getElementById('mm-map-canvas'),
+      mmOpName: document.getElementById('mm-operator-name'),
+      mmOpLvl: document.getElementById('mm-operator-lvl'),
+      mmTaskMatches: document.getElementById('mm-task-matches'),
+      mmTaskKills: document.getElementById('mm-task-kills'),
+      mmTaskWins: document.getElementById('mm-task-wins'),
       btnMmCancel: document.getElementById('btn-mm-cancel'),
 
       settingsScreen: document.getElementById('screen-settings'),
@@ -197,6 +205,8 @@ export class UIManager {
     };
 
     this.minimap = new MinimapRenderer(this.elements.minimapCanvas);
+    this._bakeMatchmakingRadarMap();
+    this._mmSearchStartedAt = 0;
     this._lastHudUpdate = 0;
     this._fpsFrames = 0;
     this._fpsElapsed = 0;
@@ -663,14 +673,72 @@ export class UIManager {
     }
   }
 
+  _bakeMatchmakingRadarMap() {
+    const canvas = this.elements.mmMapCanvas;
+    if (!canvas || typeof canvas.getContext !== 'function') return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const img = ctx.createImageData(w, h);
+    const half = ISLAND_CONFIG.size * 0.5;
+
+    for (let py = 0; py < h; py += 1) {
+      const worldZ = ((py / h) * 2 - 1) * half;
+      for (let px = 0; px < w; px += 1) {
+        const worldX = ((px / w) * 2 - 1) * half;
+        const elev = getTerrainHeight(worldX, worldZ);
+        const road = getRoadFactor(worldX, worldZ);
+        const idx = (py * w + px) * 4;
+
+        if (elev <= 0) {
+          img.data[idx] = 8;
+          img.data[idx + 1] = 20;
+          img.data[idx + 2] = 26;
+        } else if (road > 0.3) {
+          img.data[idx] = 52;
+          img.data[idx + 1] = 92;
+          img.data[idx + 2] = 68;
+        } else {
+          const shade = Math.min(255, Math.round(28 + elev * 5.2));
+          img.data[idx] = Math.round(shade * 0.55);
+          img.data[idx + 1] = Math.round(shade * 1.15);
+          img.data[idx + 2] = Math.round(shade * 0.72);
+        }
+        img.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
   updateMatchmakingUI({ mode, playersFound = 0, status = 'SEARCHING...', error = '' }) {
     if (this.elements.mmMode) this.elements.mmMode.textContent = MODE_LABELS[mode] || mode;
     if (this.elements.mmPlayers) this.elements.mmPlayers.textContent = `${playersFound} / 8`;
     if (this.elements.mmStatus) this.elements.mmStatus.textContent = status;
+    if (this.profileStore) {
+      const d = this.profileStore.data;
+      if (this.elements.mmOpName) this.elements.mmOpName.textContent = d.username;
+      if (this.elements.mmOpLvl) this.elements.mmOpLvl.textContent = String(d.level);
+      if (this.elements.mmTaskMatches) this.elements.mmTaskMatches.textContent = `${Math.min(3, d.matchesPlayed)}/3`;
+      if (this.elements.mmTaskKills) this.elements.mmTaskKills.textContent = `${d.kills} KILLS`;
+      if (this.elements.mmTaskWins) this.elements.mmTaskWins.textContent = `${d.wins} WINS`;
+    }
+    if (this.elements.mmTimer) {
+      this.tickMatchmakingTimer();
+    }
     if (this.elements.mmFeedback) {
       this.elements.mmFeedback.classList.toggle('hidden', !error);
       this.elements.mmFeedback.textContent = error;
     }
+  }
+
+  tickMatchmakingTimer() {
+    if (!this.elements.mmTimer || !this._mmSearchStartedAt) return;
+    const sec = Math.max(0, Math.floor((Date.now() - this._mmSearchStartedAt) / 1000));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    this.elements.mmTimer.textContent = `(${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')})`;
   }
 
   applyGameState(state) {
@@ -695,6 +763,11 @@ export class UIManager {
       state === GameState.PLAY_MENU || state === GameState.MODE_SELECTION
     );
     lobbyScreen?.classList.toggle('active', state === GameState.LOBBY);
+    if (state === GameState.MATCHMAKING && this._mmSearchStartedAt === 0) {
+      this._mmSearchStartedAt = Date.now();
+    } else if (state !== GameState.MATCHMAKING) {
+      this._mmSearchStartedAt = 0;
+    }
     matchmakingScreen?.classList.toggle('active', state === GameState.MATCHMAKING);
     pauseScreen?.classList.toggle('active', state === GameState.PAUSED);
     resultsScreen?.classList.toggle('active', state === GameState.RESULTS);

@@ -193,10 +193,15 @@ export class LobbyStage {
     this._userPreviewYaw = -0.06;
     this._elapsed = 0;
     this.wideSquadView = false;
+    this.matchmakingView = false;
   }
 
   setWideSquadView(wide) {
     this.wideSquadView = Boolean(wide);
+  }
+
+  setMatchmakingView(active) {
+    this.matchmakingView = Boolean(active);
   }
 
   build() {
@@ -398,11 +403,16 @@ export class LobbyStage {
       const cx = this._stageCenter.x;
       const cy = this._stageCenter.y;
       const cz = this._stageCenter.z;
-      const camZ = this.wideSquadView ? cz + 6.4 : cz + 4.95;
-      const camY = this.wideSquadView ? cy + 2.05 : cy + 1.85;
-      const camBobX = Math.sin(this._elapsed * 0.3) * 0.22;
-      camera.position.set(cx + camBobX, camY, camZ);
-      camera.lookAt(cx, cy + 1.15, cz - 1.2);
+      if (this.matchmakingView) {
+        camera.position.set(cx + 1.35, cy + 1.72, cz + 4.25);
+        camera.lookAt(cx + 1.35, cy + 1.26, cz - 0.8);
+      } else {
+        const camZ = this.wideSquadView ? cz + 6.4 : cz + 4.95;
+        const camY = this.wideSquadView ? cy + 2.05 : cy + 1.85;
+        const camBobX = Math.sin(this._elapsed * 0.3) * 0.22;
+        camera.position.set(cx + camBobX, camY, camZ);
+        camera.lookAt(cx, cy + 1.15, cz - 1.2);
+      }
     }
   }
 
