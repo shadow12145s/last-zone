@@ -21,6 +21,7 @@ import { PlayerController } from '../player/PlayerController.js';
 import { RemotePlayer } from '../player/RemotePlayer.js';
 import { BotManager } from '../ai/BotManager.js';
 import { ZombieManager } from '../ai/ZombieManager.js';
+import { VehicleManager } from '../vehicles/VehicleManager.js';
 import { CameraManager } from '../camera/CameraManager.js';
 import { InputManager } from '../input/InputManager.js';
 import { UIManager } from '../ui/UIManager.js';
@@ -68,6 +69,7 @@ export class GameEngine {
     this.playerController = null;
     this.botManager = null;
     this.zombieManager = null;
+    this.vehicleManager = null;
     this.cameraManager = null;
     this.inputManager = null;
 
@@ -142,6 +144,7 @@ export class GameEngine {
       onUseShield: () => this.playerController?.startHeal('SHIELD'),
       onToggleBackpack: () => this._toggleBackpack(),
       onDropWeapon: (slotIdx) => this._dropWeapon(slotIdx),
+      onToggleCrouch: () => this.playerController?.toggleCrouch(),
     });
 
     this._bindStageDragPreview();
@@ -243,6 +246,29 @@ export class GameEngine {
     this.trainingTargets = new TrainingTargets(this.sceneManager, this.physicsManager);
     this.botManager = new BotManager(this.sceneManager, this.physicsManager);
     this.zombieManager = new ZombieManager(this.sceneManager, this.physicsManager);
+    this.vehicleManager = new VehicleManager(this.sceneManager, this.physicsManager);
+
+    if (typeof window !== 'undefined') {
+      window.__LAST_ZONE_DIAG = () => {
+        const info = this.rendererManager?.renderer?.info;
+        return {
+          state: this.stateManager?.state,
+          activeMode: this.activeMode,
+          calls: info?.render?.calls ?? 0,
+          triangles: info?.render?.triangles ?? 0,
+          geometries: info?.memory?.geometries ?? 0,
+          textures: info?.memory?.textures ?? 0,
+          programs: info?.programs?.length ?? 0,
+          shadowMapSize: this.quality?.shadowMapSize ?? 0,
+          maxPixelRatio: this.quality?.maxPixelRatio ?? 1,
+          vehicles: this.vehicleManager?.vehicles?.filter((v) => v.alive).length ?? 0,
+          aliveZombies: this.zombieManager?.getAliveCount() ?? 0,
+          inVehicle: Boolean(this.playerController?.inVehicle),
+          isCrouching: Boolean(this.playerController?.isCrouching),
+          physics: this.physicsManager?.getStats?.() ?? null,
+        };
+      };
+    }
 
     this._unsubscribeFixed = this.physicsManager.onFixedStep((fixedDt) => {
       this._onFixedStep(fixedDt);
@@ -552,6 +578,11 @@ export class GameEngine {
       this.uiManager.addKillFeed('OUTBREAK', 'WAVE 1 INCOMING', 'ZOMBIE');
     }
 
+    // Vehicles spawn in active playable matches only (never in Lobby, Menu, or Waiting Area)
+    if (!isWaiting && this.vehicleManager) {
+      this.vehicleManager.spawnDefaults();
+    }
+
     this._matchElapsed = 0;
     this._zoneTickAccumulator = 0;
     this._nearbyLoot = null;
@@ -598,6 +629,7 @@ export class GameEngine {
     this._disposeRemotePlayers();
     this.botManager?.dispose();
     this.zombieManager?.dispose();
+    this.vehicleManager?.dispose();
     this.trainingTargets?.dispose();
     this.playerController?.dispose();
     this.playerController = null;
@@ -968,29 +1000,49 @@ export class GameEngine {
     if (!this.stateManager.isSimulating() || !this.playerController) return;
 
     this.inputManager.updateMovementVector();
-    const wasDeploying = this.playerController.isDeploying;
-
-    this.playerController.fixedUpdate(
-      fixedDt,
-      this.inputManager,
-      this.cameraManager.yaw,
-      () => this.audioManager.playHeal(),
-      () => {
-        if (this.stateManager.is(GameState.DEPLOYMENT)) {
-          this.stateManager.transition(GameState.PLAYING);
+    const activeVehicle = this.playerController.inVehicle;
+    if (activeVehicle && activeVehicle.alive) {
+      this.vehicleManager.fixedUpdate(fixedDt, this.inputManager, (x, z, r) => {
+        const obs = this.environmentManager?._buildingObstructions;
+        if (!obs) return false;
+        for (let i = 0; i < obs.length; i += 1) {
+          if (Math.hypot(x - obs[i].x, z - obs[i].z) < Math.max(4, obs[i].r * 0.48) + r) {
+            return true;
+          }
         }
-      }
-    );
-
-    if (wasDeploying && !this.playerController.isDeploying && this.stateManager.is(GameState.DEPLOYMENT)) {
-      this.stateManager.transition(GameState.PLAYING);
-    }
-
-    if (this.playerController.isGrounded && this.playerController.horizontalSpeed > 2.2) {
-      this.audioManager.playFootstep(
-        this.playerController.isSprinting,
-        this.playerController.position.y < 0.1
+        return false;
+      });
+      this.playerController.teleport(
+        activeVehicle.position.x,
+        activeVehicle.position.y + 0.55,
+        activeVehicle.position.z
       );
+      this.cameraManager.yaw += (activeVehicle.yaw - this.cameraManager.yaw) * Math.min(1, 2.2 * fixedDt);
+    } else {
+      const wasDeploying = this.playerController.isDeploying;
+      this.playerController.fixedUpdate(
+        fixedDt,
+        this.inputManager,
+        this.cameraManager.yaw,
+        () => this.audioManager.playHeal(),
+        () => {
+          if (this.stateManager.is(GameState.DEPLOYMENT)) {
+            this.stateManager.transition(GameState.PLAYING);
+          }
+        }
+      );
+
+      if (wasDeploying && !this.playerController.isDeploying && this.stateManager.is(GameState.DEPLOYMENT)) {
+        this.stateManager.transition(GameState.PLAYING);
+      }
+
+      if (this.playerController.isGrounded && this.playerController.horizontalSpeed > 2.2) {
+        this.audioManager.playFootstep(
+          this.playerController.isSprinting,
+          this.playerController.position.y < 0.1
+        );
+      }
+      this.vehicleManager?.fixedUpdate(fixedDt, { moveX: 0, moveY: 0, handbrake: true });
     }
 
     if (!this.isOnlineMatch && this.stateManager.is(GameState.PLAYING) && this.activeMode === 'OFFLINE_SOLO') {
@@ -1151,6 +1203,29 @@ export class GameEngine {
   }
 
   _tryManualPickup() {
+    // Exit vehicle if currently driving
+    if (this.playerController?.inVehicle) {
+      const v = this.playerController.inVehicle;
+      const exitPos = v.getExitPosition();
+      v.occupiedBy = null;
+      this.playerController.inVehicle = null;
+      this.playerController.teleport(exitPos.x, exitPos.y, exitPos.z);
+      this.playerController.setFirstPerson(this.cameraManager.mode === 'FPS');
+      this.uiManager.addKillFeed('VEHICLE', `EXITED ${v.name}`, 'E');
+      return;
+    }
+    // Enter nearby tactical vehicle
+    if (this.playerController && this.vehicleManager) {
+      const nearbyVeh = this.vehicleManager.findNearby(this.playerController.position, 4.8);
+      if (nearbyVeh) {
+        nearbyVeh.occupiedBy = this.playerController;
+        this.playerController.inVehicle = nearbyVeh;
+        this.playerController.isCrouching = false;
+        this.playerController.setFirstPerson(this.cameraManager.mode === 'FPS');
+        this.uiManager.addKillFeed('VEHICLE', `DRIVING ${nearbyVeh.name}`, 'E/F EXIT');
+        return;
+      }
+    }
     if (this._nearbyDevice && this.playerController) {
       const activated = this.zoneDevices.activate(
         this._nearbyDevice,
@@ -1642,6 +1717,7 @@ export class GameEngine {
       this.effectsManager.update(dt);
       this.trainingTargets?.update(dt);
       this.zombieManager?.updateVisuals(dt);
+      this.vehicleManager?.updateVisuals();
       this.playerController.updateVisuals(dt, this.cameraManager.yaw);
 
       if (!this.isOnlineMatch) {
@@ -1667,23 +1743,33 @@ export class GameEngine {
         ? WeaponDefs[this.playerController.activeWeapon.id]
         : null;
       const targetFov =
-        this.playerController.isAiming && activeDef
-          ? activeDef.adsFov
-          : this.playerController.isSprinting
-            ? 75
-            : 70;
+        this.playerController.inVehicle
+          ? 76 + Math.min(8, Math.abs(this.playerController.inVehicle.speed) * 0.35)
+          : this.playerController.isAiming && activeDef
+            ? activeDef.adsFov
+            : this.playerController.isSprinting
+              ? 75
+              : 70;
+
+      const camPos = this._camFocusPos || (this._camFocusPos = new THREE.Vector3());
+      camPos.copy(this.playerController.position);
+      if (this.playerController.inVehicle) {
+        camPos.y += 0.9;
+      } else if (this.playerController.isCrouching) {
+        camPos.y -= 0.48;
+      }
 
       this.cameraManager.update(
         dt,
-        this.playerController.position,
+        camPos,
         this.physicsManager,
         this.playerController.collider,
         {
           targetFov,
-          isAiming: this.playerController.isAiming,
+          isAiming: this.playerController.isAiming && !this.playerController.inVehicle,
           isDeploying: this.playerController.isDeploying,
           weaponId: this.playerController.activeWeapon?.id,
-          showViewmodel: this.playerController.alive,
+          showViewmodel: this.playerController.alive && !this.playerController.inVehicle,
           isMoving: this.playerController.horizontalSpeed > 0.35,
           isSprinting: this.playerController.isSprinting,
         }

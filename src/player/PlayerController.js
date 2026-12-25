@@ -4,6 +4,7 @@ import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
 import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 import { LootType } from '../world/LootManager.js';
 import { CharacterSkins } from '../core/ProfileStore.js';
+import { getMaterialLibrary, createContactShadowMesh } from '../engine/MaterialLibrary.js';
 
 const CAPSULE_RADIUS = 0.4;
 const CAPSULE_HALF_HEIGHT = 0.55;
@@ -31,6 +32,8 @@ export class PlayerController {
     this.isFirstPerson = false;
     this.isDeploying = false;
     this.isAiming = false;
+    this.isCrouching = false;
+    this.inVehicle = null;
 
     // Combat & BR stats
     this.alive = true;
@@ -105,6 +108,8 @@ export class PlayerController {
     this.isGrounded = false;
     this.isSprinting = false;
     this.isAiming = false;
+    this.isCrouching = false;
+    this.inVehicle = null;
     this.isDeploying = Boolean(options.deployFromSky);
 
     this.alive = true;
@@ -136,67 +141,162 @@ export class PlayerController {
   _buildCharacterMesh() {
     this._root.clear();
 
+    const mats = getMaterialLibrary();
     const skin = CharacterSkins[this.skinId] || CharacterSkins.VANGUARD;
-    const matSuit = new THREE.MeshStandardMaterial({ color: skin.armorColor, roughness: 0.78, flatShading: true });
-    const matArmor = new THREE.MeshStandardMaterial({ color: 0x1d2530, roughness: 0.68, flatShading: true });
-    const matAccent = new THREE.MeshStandardMaterial({ color: skin.accentColor, roughness: 0.55, flatShading: true });
+    const matSuit = new THREE.MeshStandardMaterial({
+      color: skin.armorColor,
+      map: mats.armorFabricTex || null,
+      roughness: 0.78,
+      metalness: 0.08,
+      flatShading: true,
+    });
+    const matArmor = new THREE.MeshStandardMaterial({
+      color: 0x1d2530,
+      roughness: 0.56,
+      metalness: 0.35,
+      flatShading: true,
+    });
+    const matAccent = new THREE.MeshStandardMaterial({
+      color: skin.accentColor,
+      emissive: skin.accentColor,
+      emissiveIntensity: 0.35,
+      roughness: 0.42,
+      metalness: 0.25,
+      flatShading: true,
+    });
     const matSkin = new THREE.MeshStandardMaterial({ color: 0xdcb494, roughness: 0.85, flatShading: true });
-    const matHelmet = new THREE.MeshStandardMaterial({ color: skin.helmetColor, roughness: 0.7, flatShading: true });
+    const matHelmet = new THREE.MeshStandardMaterial({
+      color: skin.helmetColor,
+      roughness: 0.5,
+      metalness: 0.28,
+      flatShading: true,
+    });
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 0.32), matSuit);
+    // Grounded contact shadow disc
+    this._root.add(createContactShadowMesh(0.72));
+
+    // Upper body pivot (lowers smoothly when crouching)
+    const bodyRig = new THREE.Group();
+    bodyRig.name = 'bodyRig';
+    this._root.add(bodyRig);
+    this._parts.bodyRig = bodyRig;
+
+    // Tapered torso + armored tactical plate carrier + mag pouches + utility belt
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.31), matSuit);
     torso.position.y = 1.12;
     torso.castShadow = true;
-    this._root.add(torso);
+    bodyRig.add(torso);
 
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.44, 0.36), matArmor);
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.37), matArmor);
     vest.position.y = 1.16;
     vest.castShadow = true;
-    this._root.add(vest);
+    bodyRig.add(vest);
 
-    // Tactical Battle Royale Backpack (tan shell + blue side stripe + bedroll + canteen)
+    // Chest mag pouches (3 distinct plates on front)
+    for (let m = -1; m <= 1; m += 1) {
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.08), matAccent);
+      pouch.position.set(m * 0.15, 1.04, -0.2);
+      bodyRig.add(pouch);
+    }
+
+    // Tactical belt & side holster
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.1, 0.35), mats.rubber);
+    belt.position.y = 0.81;
+    bodyRig.add(belt);
+    const holster = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.14), matArmor);
+    holster.position.set(0.3, 0.72, 0.02);
+    bodyRig.add(holster);
+
+    // Shoulder pauldrons
+    const pauldronGeo = new THREE.BoxGeometry(0.24, 0.14, 0.28);
+    const pL = new THREE.Mesh(pauldronGeo, matArmor);
+    pL.position.set(-0.39, 1.4, 0);
+    pL.rotation.z = 0.22;
+    const pR = pL.clone();
+    pR.position.x = 0.39;
+    pR.rotation.z = -0.22;
+    bodyRig.add(pL, pR);
+
+    // Tactical Battle Royale Backpack (tan shell + accent rails + bedroll + radio antenna)
     const packMat = new THREE.MeshStandardMaterial({ color: 0xd6d3c9, roughness: 0.8, flatShading: true });
-    const strapMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.55, flatShading: true });
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.24), packMat);
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.24), packMat);
     pack.position.set(0, 1.18, 0.27);
     pack.castShadow = true;
-    this._root.add(pack);
+    bodyRig.add(pack);
 
-    const stripeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.25), strapMat);
+    const stripeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.26), matAccent);
     stripeL.position.set(-0.18, 1.18, 0.27);
-    const stripeR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.25), strapMat);
+    const stripeR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.26), matAccent);
     stripeR.position.set(0.18, 1.18, 0.27);
     const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.44, 8), matArmor);
     roll.rotation.z = Math.PI * 0.5;
     roll.position.set(0, 1.46, 0.26);
-    this._root.add(stripeL, stripeR, roll);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.52, 5), mats.trim);
+    antenna.position.set(-0.16, 1.62, 0.3);
+    const antTip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), mats.emissiveCyan);
+    antTip.position.set(-0.16, 1.88, 0.3);
+    bodyRig.add(stripeL, stripeR, roll, antenna, antTip);
 
+    // Contoured Helmet + Clearcoat Visor + Comms Earcups
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 1.62, 0);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), matSkin);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), matSkin);
     head.castShadow = true;
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.2, 0.39), matHelmet);
-    helmet.position.y = 0.12;
+    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.2, 0.41), matHelmet);
+    helmet.position.set(0, 0.12, 0.01);
     helmet.castShadow = true;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.06), matAccent);
+    const helmetCrest = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.34), matAccent);
+    helmetCrest.position.set(0, 0.23, 0.02);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.11, 0.07), mats.glass);
     visor.position.set(0, 0.04, -0.18);
-    headGroup.add(head, helmet, visor);
-    this._root.add(headGroup);
+    const earGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.06, 8);
+    earGeo.rotateZ(Math.PI * 0.5);
+    const earL = new THREE.Mesh(earGeo, matArmor);
+    earL.position.set(-0.2, 0.03, 0.02);
+    const earR = earL.clone();
+    earR.position.x = 0.2;
+    headGroup.add(head, helmet, helmetCrest, visor, earL, earR);
+    bodyRig.add(headGroup);
 
-    const makeLimb = (w, h, d, mat, px, py, offsetY) => {
+    const makeArm = (px) => {
       const pivot = new THREE.Group();
-      pivot.position.set(px, py, 0);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.y = offsetY;
-      mesh.castShadow = true;
-      pivot.add(mesh);
+      pivot.position.set(px, 1.38, 0);
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.28, 0.17), matSuit);
+      upper.position.y = -0.14;
+      upper.castShadow = true;
+      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.28, 0.15), matArmor);
+      forearm.position.y = -0.4;
+      forearm.castShadow = true;
+      const glove = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.1, 0.14), mats.rubber);
+      glove.position.y = -0.55;
+      pivot.add(upper, forearm, glove);
+      bodyRig.add(pivot);
+      return pivot;
+    };
+
+    const makeLeg = (px) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(px, 0.78, 0);
+      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.22), matArmor);
+      thigh.position.y = -0.17;
+      thigh.castShadow = true;
+      const knee = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.08), matAccent);
+      knee.position.set(0, -0.34, -0.1);
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.28, 0.2), matSuit);
+      shin.position.y = -0.48;
+      shin.castShadow = true;
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.15, 0.3), mats.rubber);
+      boot.position.set(0, -0.68, -0.04);
+      boot.castShadow = true;
+      pivot.add(thigh, knee, shin, boot);
       this._root.add(pivot);
       return pivot;
     };
 
-    this._parts.armL = makeLimb(0.18, 0.56, 0.18, matSuit, -0.39, 1.38, -0.24);
-    this._parts.armR = makeLimb(0.18, 0.56, 0.18, matSuit, 0.39, 1.38, -0.24);
-    this._parts.legL = makeLimb(0.22, 0.64, 0.22, matArmor, -0.15, 0.78, -0.32);
-    this._parts.legR = makeLimb(0.22, 0.64, 0.22, matArmor, 0.15, 0.78, -0.32);
+    this._parts.armL = makeArm(-0.39);
+    this._parts.armR = makeArm(0.39);
+    this._parts.legL = makeLeg(-0.15);
+    this._parts.legR = makeLeg(0.15);
 
     // Held weapon mesh in TPS
     const gunMat = new THREE.MeshStandardMaterial({ color: 0x18202c, roughness: 0.45, flatShading: true });
@@ -255,7 +355,22 @@ export class PlayerController {
 
   setFirstPerson(isFirstPerson) {
     this.isFirstPerson = isFirstPerson;
-    this._root.visible = !isFirstPerson && this.alive;
+    this._root.visible = !isFirstPerson && this.alive && !this.inVehicle;
+  }
+
+  toggleCrouch() {
+    if (!this.alive || this.isDeploying || this.inVehicle) return false;
+    this.isCrouching = !this.isCrouching;
+    return this.isCrouching;
+  }
+
+  teleport(x, y, z) {
+    this.position.set(x, y, z);
+    this.velocity.set(0, 0, 0);
+    if (this._body) {
+      this._body.setNextKinematicTranslation({ x, y: y + CAPSULE_CENTER_TO_FEET, z });
+    }
+    this._root.position.set(x, y, z);
   }
 
   switchSlot(slotIndex) {
@@ -493,12 +608,15 @@ export class PlayerController {
     }
 
     this.isAiming = Boolean(inputState.adsHeld && this.activeWeapon && !this.isSprinting);
+    if (inputState.sprint && hasMoveInput) this.isCrouching = false;
     this.isSprinting = Boolean(inputState.sprint && hasMoveInput && !inputState.adsHeld);
 
     let targetSpeed = 0;
     if (hasMoveInput) {
       if (this.healingType) {
         targetSpeed = 3.2;
+      } else if (this.isCrouching) {
+        targetSpeed = 4.0;
       } else if (this.isAiming) {
         targetSpeed = 4.2;
       } else {
@@ -574,6 +692,12 @@ export class PlayerController {
     }
 
     this._root.rotation.y = this._characterYaw;
+    if (this._parts.bodyRig) {
+      const targetBodyY = this.isCrouching ? -0.32 : 0;
+      this._parts.bodyRig.position.y += (targetBodyY - this._parts.bodyRig.position.y) * Math.min(1, 12 * dt);
+      const targetLean = this.isCrouching ? 0.18 : 0;
+      this._parts.bodyRig.rotation.x += (targetLean - this._parts.bodyRig.rotation.x) * Math.min(1, 12 * dt);
+    }
     if (this._recoilAnim > 0) {
       this._recoilAnim = Math.max(0, this._recoilAnim - dt * 6);
     }

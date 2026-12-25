@@ -233,7 +233,7 @@ export class SceneManager {
       if (child.material) {
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         for (const mat of mats) {
-          if (mat && !disposedMats.has(mat)) {
+          if (mat && !mat.userData?.shared && !disposedMats.has(mat)) {
             mat.dispose();
             disposedMats.add(mat);
           }

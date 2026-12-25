@@ -8,6 +8,7 @@ import { CombatEffectsManager } from '../src/combat/CombatEffectsManager.js';
 import { PlayerController } from '../src/player/PlayerController.js';
 import { BotManager } from '../src/ai/BotManager.js';
 import { ZombieManager } from '../src/ai/ZombieManager.js';
+import { VehicleManager } from '../src/vehicles/VehicleManager.js';
 import { ZoneDevices } from '../src/world/ZoneDevices.js';
 import { buildWeaponMesh } from '../src/weapons/WeaponBuilder.js';
 
@@ -187,7 +188,37 @@ async function run() {
   const zRayAfterDeath = physicsManager.castRay(z0.position.x - 5, z0.position.y + 1.0, z0.position.z, 1, 0, 0, 10, player.collider);
   assert.ok(!zRayAfterDeath || zRayAfterDeath.collider.handle !== z0Handle, 'Raycast must pass through dead zombie position');
 
+  console.log('5b. Testing Vehicle System, Crouch & Bot Difficulty...');
+  botManager.setDifficulty('HARD');
+  assert.equal(botManager.getDifficultyProfile().sightRange, 80);
+  botManager.setDifficulty('EASY');
+  assert.equal(botManager.getDifficultyProfile().spreadMult, 1.4);
+
+  const wasCrouching = player.isCrouching;
+  player.toggleCrouch();
+  assert.equal(player.isCrouching, !wasCrouching, 'Crouch toggle should flip state');
+  player.toggleCrouch();
+
+  const vehicleManager = new VehicleManager(sceneManager, physicsManager);
+  vehicleManager.spawnDefaults();
+  assert.equal(vehicleManager.vehicles.length, 2, 'Should spawn 2 tactical vehicles');
+  const veh = vehicleManager.vehicles[0];
+  veh.occupiedBy = player;
+  const startX = veh.position.x;
+  const startZ = veh.position.z;
+  for (let i = 0; i < 45; i += 1) {
+    vehicleManager.fixedUpdate(1 / 60, { moveX: 0.25, moveY: 1, handbrake: false });
+  }
+  assert.ok(Math.hypot(veh.position.x - startX, veh.position.z - startZ) > 1.5, 'Vehicle should move when throttled');
+  const exitPos = veh.getExitPosition();
+  assert.ok(Number.isFinite(exitPos.x) && Number.isFinite(exitPos.z), 'Vehicle exit position must be valid');
+  veh.occupiedBy = null;
+  const vKill = veh.takeDamage(999);
+  assert.equal(vKill.destroyed, true);
+  assert.equal(veh.colliderHandle, null, 'Destroyed vehicle should remove its collider');
+
   console.log('6. Verifying full cleanup and zero leaks...');
+  vehicleManager.dispose();
   zombieManager.dispose();
   zoneDevices.dispose();
   botManager.dispose();

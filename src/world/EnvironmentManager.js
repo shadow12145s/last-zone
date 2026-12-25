@@ -8,12 +8,9 @@ import {
   seededRandom,
 } from './TerrainNoise.js';
 import {
-  getConcreteTexture,
-  getMetalPanelTexture,
-  getWoodPlankTexture,
-  getHazardStripeTexture,
   getTerrainDetailTexture,
 } from '../engine/ProceduralTextures.js';
+import { getMaterialLibrary } from '../engine/MaterialLibrary.js';
 
 /**
  * Builds and manages VEYRON ISLAND: terrain, ocean water, roads,
@@ -168,39 +165,11 @@ export class EnvironmentManager {
   }
 
   _buildCompounds() {
-    const concreteTex = getConcreteTexture();
-    const metalTex = getMetalPanelTexture();
-    const woodTex = getWoodPlankTexture();
-    const hazardTex = getHazardStripeTexture();
-
-    const matConcrete = new THREE.MeshStandardMaterial({
-      color: 0xc2cbd4,
-      map: concreteTex || null,
-      roughness: 0.82,
-      metalness: 0.06,
-      flatShading: true,
-    });
-    const matDarkSteel = new THREE.MeshStandardMaterial({
-      color: 0x62748a,
-      map: metalTex || null,
-      roughness: 0.44,
-      metalness: 0.62,
-      envMapIntensity: 1.1,
-      flatShading: true,
-    });
-    const matAccentOrange = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: hazardTex || null,
-      roughness: 0.58,
-      metalness: 0.18,
-      flatShading: true,
-    });
-    const matWood = new THREE.MeshStandardMaterial({
-      color: 0xc8a484,
-      map: woodTex || null,
-      roughness: 0.82,
-      flatShading: true,
-    });
+    const mats = getMaterialLibrary();
+    const matConcrete = mats.concrete;
+    const matDarkSteel = mats.darkSteel;
+    const matAccentOrange = mats.hazard;
+    const matWood = mats.wood;
 
     // Helper to add a box mesh + matching static Rapier cuboid collider
     const addBox = (parent, x, y, z, w, h, d, mat, yaw = 0) => {
@@ -468,6 +437,43 @@ export class EnvironmentManager {
         addBox(compoundGroup, bx - 1.6, by + 2.4, bz, 0.3, 4.8, 0.3, matDarkSteel, rot);
         addBox(compoundGroup, bx + 1.6, by + 2.4, bz, 0.3, 4.8, 0.3, matDarkSteel, rot);
         addBox(compoundGroup, bx, by + 4.4, bz, 6.2, 2.8, 0.28, boardFaceMat, rot);
+      }
+    }
+
+    // 11. Tactical Sandbag Barricades, Jersey Barriers & Floodlight Masts (world detail kit)
+    {
+      const barrierPositions = [
+        [20, 22, 0.4],
+        [10, 24, -0.35],
+        [-8, 16, 0.15],
+        [32, 8, -0.6],
+        [46, -16, 0.1],
+      ];
+      for (const [bx, bz, rot] of barrierPositions) {
+        const by = getTerrainHeight(bx, bz);
+        addBox(compoundGroup, bx, by + 0.45, bz, 2.8, 0.9, 0.55, matConcrete, rot);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.16, 0.58), matAccentOrange);
+        cap.position.set(bx, by + 0.92, bz);
+        cap.rotation.y = rot;
+        compoundGroup.add(cap);
+      }
+
+      // Tall tactical floodlight masts framing the spawn/vehicle plaza
+      const mastCoords = [
+        [26, 12],
+        [4, 24],
+        [52, 4],
+      ];
+      for (const [mx, mz] of mastCoords) {
+        const my = getTerrainHeight(mx, mz);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 7.2, 6), matDarkSteel);
+        pole.position.set(mx, my + 3.6, mz);
+        pole.castShadow = true;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 0.45), matDarkSteel);
+        head.position.set(mx, my + 7.2, mz);
+        const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.28), mats.emissiveAmber);
+        bulb.position.set(mx, my + 7.05, mz);
+        compoundGroup.add(pole, head, bulb);
       }
     }
   }

@@ -21,6 +21,16 @@ const BOT_DROP_SECTORS = [
 ];
 
 /**
+ * Behavioral AI difficulty presets (PDF Blueprint Section 12).
+ * Tunes awareness, reaction delay, and spread — never cheap damage multipliers.
+ */
+export const BOT_DIFFICULTY = Object.freeze({
+  EASY: { sightRange: 48, reactionDelay: 0.72, spreadMult: 1.4 },
+  NORMAL: { sightRange: 64, reactionDelay: 0.42, spreadMult: 1.0 },
+  HARD: { sightRange: 80, reactionDelay: 0.24, spreadMult: 0.78 },
+});
+
+/**
  * Spawns and manages up to 7 AI opponents for offline Battle Royale matches.
  * Never spawns bots prior to MATCH_START.
  */
@@ -31,6 +41,15 @@ export class BotManager {
     this.bots = [];
     this.colliderToBot = new Map();
     this._tickCount = 0;
+    this.difficulty = 'NORMAL';
+  }
+
+  setDifficulty(level) {
+    if (BOT_DIFFICULTY[level]) this.difficulty = level;
+  }
+
+  getDifficultyProfile() {
+    return BOT_DIFFICULTY[this.difficulty] || BOT_DIFFICULTY.NORMAL;
   }
 
   spawnBots(count = 7) {

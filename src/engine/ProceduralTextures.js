@@ -152,6 +152,75 @@ export function getTerrainDetailTexture() {
   return tex;
 }
 
+export function getContactShadowTexture() {
+  const key = 'contactShadow';
+  if (_cache.has(key)) return _cache.get(key);
+  const c = makeCanvas(128, 128);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  g.addColorStop(0, 'rgba(5, 10, 18, 0.62)');
+  g.addColorStop(0.55, 'rgba(5, 10, 18, 0.28)');
+  g.addColorStop(1, 'rgba(5, 10, 18, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _cache.set(key, tex);
+  return tex;
+}
+
+export function getArmorFabricTexture() {
+  const key = 'armorFabric';
+  if (_cache.has(key)) return _cache.get(key);
+  const c = makeCanvas(128, 128);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#c8d0da';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = 'rgba(15,23,42,0.12)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 128; i += 8) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 128);
+    ctx.moveTo(0, i);
+    ctx.lineTo(128, i);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 128; i += 16) {
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(i, i, 6, 6);
+  }
+  const tex = finalizeTexture(c, 2, 2, true);
+  _cache.set(key, tex);
+  return tex;
+}
+
+export function getAsphaltTexture() {
+  const key = 'asphalt';
+  if (_cache.has(key)) return _cache.get(key);
+  const c = makeCanvas(256, 256);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#363b42';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2800; i += 1) {
+    const x = (i * 89) % 256;
+    const y = (i * 53 + Math.floor(i / 6)) % 256;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  ctx.fillStyle = 'rgba(245, 200, 66, 0.45)';
+  for (let y = 12; y < 256; y += 64) {
+    ctx.fillRect(124, y, 8, 34);
+  }
+  const tex = finalizeTexture(c, 1, 2, true);
+  _cache.set(key, tex);
+  return tex;
+}
+
 export function disposeProceduralTextures() {
   for (const tex of _cache.values()) {
     tex?.dispose?.();

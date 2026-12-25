@@ -180,6 +180,7 @@ export class InputManager {
 
     const keySprint = this._keys.has('ShiftLeft') || this._keys.has('ShiftRight');
     this.sprint = keySprint || this._mobileSprintActive;
+    this.handbrake = this._keys.has('Space');
   }
 
   _listen(target, event, handler, options) {
@@ -208,8 +209,12 @@ export class InputManager {
         this._reloadQueued = true;
         return;
       }
-      if (e.code === 'KeyE' && !e.repeat) {
+      if ((e.code === 'KeyE' || e.code === 'KeyF') && !e.repeat) {
         this._interactQueued = true;
+        return;
+      }
+      if (e.code === 'KeyC' && !e.repeat) {
+        this._callbacks.onToggleCrouch?.();
         return;
       }
       if (e.code === 'Digit1' && !e.repeat) {
