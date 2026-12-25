@@ -39,6 +39,7 @@ export class EnvironmentManager {
     this._buildCompounds();
     this._buildInstancedTrees();
     this._buildInstancedRocks();
+    this._buildInstancedGrass();
     this.physicsManager.commitWorld();
   }
 
@@ -692,6 +693,42 @@ export class EnvironmentManager {
     }
 
     this._root.add(rockMesh);
+  }
+
+  _buildInstancedGrass() {
+    const rand = seededRandom(33901);
+    const tufts = [];
+    for (let i = 0; i < 420 && tufts.length < 160; i += 1) {
+      const x = (rand() * 2 - 1) * 135;
+      const z = (rand() * 2 - 1) * 135;
+      const y = getTerrainHeight(x, z);
+      const road = getRoadFactor(x, z);
+      if (y < 1.2 || y > 17.5 || road > 0.18) continue;
+      tufts.push({ x, y, z, s: 0.7 + rand() * 0.9, r: rand() * Math.PI });
+    }
+    if (tufts.length === 0) return;
+
+    const geo = new THREE.ConeGeometry(0.42, 0.95, 5);
+    const isDesert = getActiveMapId() === 'REDROCK_CANYON';
+    const mat = new THREE.MeshStandardMaterial({
+      color: isDesert ? 0x9c8b4e : 0x4d8a3a,
+      roughness: 0.92,
+      flatShading: true,
+    });
+    const inst = new THREE.InstancedMesh(geo, mat, tufts.length);
+    inst.castShadow = false;
+    inst.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < tufts.length; i += 1) {
+      const t = tufts[i];
+      dummy.position.set(t.x, t.y + 0.35 * t.s, t.z);
+      dummy.rotation.set(0.08, t.r, 0.05);
+      dummy.scale.set(t.s, t.s, t.s);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    this._root.add(inst);
   }
 
   update(elapsedTime) {

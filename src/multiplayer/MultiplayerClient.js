@@ -135,6 +135,10 @@ export class MultiplayerClient {
         this.handlers.onCombatEvent?.(payload);
       });
 
+      socket.on('zombie_damage_broadcast', (payload) => {
+        this.handlers.onZombieDamage?.(payload);
+      });
+
       socket.on('match_results', (payload) => {
         this.handlers.onMatchResults?.(payload);
       });
@@ -208,6 +212,11 @@ export class MultiplayerClient {
   sendWeaponFire(payload) {
     if (!this.socket || !this.connected || !this.roomState) return;
     this.socket.emit('player_fire', payload);
+  }
+
+  sendZombieDamage(payload) {
+    if (!this.socket || !this.connected || !this.roomState) return;
+    this.socket.emit('zombie_damage', payload);
   }
 
   disconnect() {

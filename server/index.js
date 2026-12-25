@@ -117,6 +117,10 @@ export function createGameServer(options = {}) {
       roomManager.handlePlayerFire(socket, payload);
     });
 
+    socket.on('zombie_damage', (payload) => {
+      roomManager.handleZombieDamage(socket, payload);
+    });
+
     socket.on('disconnect', () => {
       matchmaking.cancel(socket);
       roomManager.handleDisconnect(socket);

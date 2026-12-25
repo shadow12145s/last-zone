@@ -234,6 +234,10 @@ export class InputManager {
         return;
       }
       if (e.code === 'KeyG' && !e.repeat) {
+        this._callbacks.onThrowGrenade?.();
+        return;
+      }
+      if (e.code === 'KeyJ' && !e.repeat) {
         this._callbacks.onUseShield?.();
         return;
       }
@@ -246,15 +250,6 @@ export class InputManager {
         this._callbacks.onDropWeapon?.();
         return;
       }
-      if (e.code === 'KeyF') {
-        if (!e.repeat) this.fireJustPressed = true;
-        this.fireHeld = true;
-        return;
-      }
-      if (e.code === 'KeyC' && !e.repeat) {
-        this.adsHeld = !this.adsHeld;
-        return;
-      }
 
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
@@ -265,9 +260,6 @@ export class InputManager {
     });
 
     this._listen(window, 'keyup', (e) => {
-      if (e.code === 'KeyF') {
-        this.fireHeld = false;
-      }
       this._keys.delete(e.code);
     });
 
@@ -514,6 +506,45 @@ export class InputManager {
           if (!this.enabled) return;
           e.preventDefault();
           this._reloadQueued = true;
+        },
+        { passive: false }
+      );
+    }
+
+    if (this.ui.touchCrouchBtn) {
+      this._listen(
+        this.ui.touchCrouchBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this._callbacks.onToggleCrouch?.();
+        },
+        { passive: false }
+      );
+    }
+
+    if (this.ui.touchInteractBtn) {
+      this._listen(
+        this.ui.touchInteractBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this._interactQueued = true;
+        },
+        { passive: false }
+      );
+    }
+
+    if (this.ui.touchFragBtn) {
+      this._listen(
+        this.ui.touchFragBtn,
+        'pointerdown',
+        (e) => {
+          if (!this.enabled) return;
+          e.preventDefault();
+          this._callbacks.onThrowGrenade?.();
         },
         { passive: false }
       );

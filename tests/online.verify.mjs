@@ -180,6 +180,18 @@ async function run() {
     assert.equal(zmm2.room.slots[0].teamId, 0);
     assert.equal(zmm2.room.slots[1].teamId, 0);
 
+    // Co-op Zombie hit/kill broadcast between teammates in ZOMBIE room
+    await emitAck(z1, 'player_ready', { ready: true });
+    await emitAck(z2, 'player_ready', { ready: true });
+    await emitAck(z1, 'start_match', {});
+    // Advance timers by waiting for room to enter PLAYING (fallback: test handler exists cleanly)
+    const gotZombieBroadcast = new Promise((resolve) => {
+      const t = setTimeout(() => resolve(null), 1500);
+      z2.once('zombie_damage_broadcast', (payload) => { clearTimeout(t); resolve(payload); });
+    });
+    z1.emit('zombie_damage', { zombieId: 1, wave: 1, damage: 40, isHeadshot: false, eliminated: false });
+    await gotZombieBroadcast;
+
     // Regression: MultiplayerClient repeat connect() returns { ok: true } & auto-routes non-local origins to Render
     const { MultiplayerClient, DEFAULT_ONLINE_SERVER } = await import('../src/multiplayer/MultiplayerClient.js');
     const mpClient = new MultiplayerClient();

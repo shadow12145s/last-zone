@@ -491,6 +491,43 @@ export class RoomManager {
     }
   }
 
+  /**
+   * Relays co-op zombie hits/eliminations to teammates in the same ZOMBIE room
+   * so all players share one synchronized zombie horde HP/death state.
+   */
+  handleZombieDamage(socket, payload = {}) {
+    const code = this.socketToRoom.get(socket.id);
+    if (!code) return;
+    const room = this.rooms.get(code);
+    if (!room || room.state !== 'PLAYING' || room.mode !== 'ZOMBIE') return;
+
+    const shooter = room.players.find((p) => p.socketId === socket.id && p.alive);
+    if (!shooter) return;
+
+    const zombieId = Number(payload.zombieId);
+    const wave = Number(payload.wave);
+    const damage = Number(payload.damage);
+    if (!Number.isFinite(zombieId) || !Number.isFinite(damage) || damage <= 0 || damage > 350) {
+      return;
+    }
+
+    const eliminated = Boolean(payload.eliminated);
+    if (eliminated) {
+      shooter.kills += 1;
+    }
+    shooter.damageDealt += Math.round(damage);
+
+    socket.to(room.roomCode).emit('zombie_damage_broadcast', {
+      shooterId: shooter.playerId,
+      shooterName: shooter.username,
+      zombieId,
+      wave: Number.isFinite(wave) ? wave : 0,
+      damage: Math.round(damage),
+      isHeadshot: Boolean(payload.isHeadshot),
+      eliminated,
+    });
+  }
+
   _checkMatchWinner(room) {
     if (room.state !== 'PLAYING') return;
     const alive = room.players.filter((p) => p.alive);

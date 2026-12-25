@@ -9,6 +9,7 @@ import { PlayerController } from '../src/player/PlayerController.js';
 import { BotManager } from '../src/ai/BotManager.js';
 import { ZombieManager } from '../src/ai/ZombieManager.js';
 import { VehicleManager } from '../src/vehicles/VehicleManager.js';
+import { ThrowableManager } from '../src/combat/ThrowableManager.js';
 import { ZoneDevices } from '../src/world/ZoneDevices.js';
 import { buildWeaponMesh } from '../src/weapons/WeaponBuilder.js';
 
@@ -216,6 +217,18 @@ async function run() {
   const vKill = veh.takeDamage(999);
   assert.equal(vKill.destroyed, true);
   assert.equal(veh.colliderHandle, null, 'Destroyed vehicle should remove its collider');
+
+  // Frag grenade parabolic flight & explosion callback
+  const throwables = new ThrowableManager(sceneManager);
+  throwables.init();
+  let exploded = false;
+  throwables.throwFrag(player.position.clone().setY(player.position.y + 1.4), { x: 0, y: 0.2, z: -1 });
+  assert.equal(throwables.activeCount, 1);
+  for (let i = 0; i < 140; i += 1) {
+    throwables.update(1 / 60, () => { exploded = true; });
+  }
+  assert.equal(exploded, true, 'Frag grenade should detonate after fuse');
+  throwables.dispose();
 
   console.log('6. Verifying full cleanup and zero leaks...');
   vehicleManager.dispose();

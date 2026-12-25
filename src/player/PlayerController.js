@@ -45,6 +45,7 @@ export class PlayerController {
     this.maxShield = 100;
     this.medkits = 1;
     this.shields = 1;
+    this.grenades = 3;
     this.slots = [createWeaponInstance('SMG'), null];
     this.activeSlot = 0;
 
@@ -117,6 +118,7 @@ export class PlayerController {
     this.shield = 0;
     this.medkits = 1;
     this.shields = 1;
+    this.grenades = 3;
     this.slots = [createWeaponInstance('SMG'), null];
     this.activeSlot = 0;
     this.fireCooldown = 0;

@@ -15,6 +15,7 @@ import { LootManager, LootType } from '../world/LootManager.js';
 import { SafeZoneManager } from '../world/SafeZoneManager.js';
 import { ZoneDevices } from '../world/ZoneDevices.js';
 import { CombatEffectsManager } from '../combat/CombatEffectsManager.js';
+import { ThrowableManager } from '../combat/ThrowableManager.js';
 import { TrainingTargets } from '../gameplay/TrainingTargets.js';
 import { LobbyStage } from '../lobby/LobbyStage.js';
 import { PlayerController } from '../player/PlayerController.js';
@@ -65,6 +66,7 @@ export class GameEngine {
     this.safeZoneManager = null;
     this.zoneDevices = null;
     this.effectsManager = null;
+    this.throwableManager = null;
     this.trainingTargets = null;
     this.playerController = null;
     this.botManager = null;
@@ -145,6 +147,7 @@ export class GameEngine {
       onToggleBackpack: () => this._toggleBackpack(),
       onDropWeapon: (slotIdx) => this._dropWeapon(slotIdx),
       onToggleCrouch: () => this.playerController?.toggleCrouch(),
+      onThrowGrenade: () => this._throwFragGrenade(),
     });
 
     this._bindStageDragPreview();
@@ -243,6 +246,7 @@ export class GameEngine {
     this.safeZoneManager = new SafeZoneManager(this.sceneManager);
     this.zoneDevices = new ZoneDevices(this.sceneManager);
     this.effectsManager = new CombatEffectsManager(this.sceneManager);
+    this.throwableManager = new ThrowableManager(this.sceneManager);
     this.trainingTargets = new TrainingTargets(this.sceneManager, this.physicsManager);
     this.botManager = new BotManager(this.sceneManager, this.physicsManager);
     this.zombieManager = new ZombieManager(this.sceneManager, this.physicsManager);
@@ -422,6 +426,20 @@ export class GameEngine {
           }
         }
       },
+      onZombieDamage: (ev) => {
+        if (!this.isOnlineMatch || !this.zombieManager) return;
+        if (ev.wave && ev.wave !== this.zombieManager.wave) return;
+        const z = this.zombieManager.zombies.find((item) => item.id === ev.zombieId);
+        if (!z || !z.alive) return;
+        const handleToRemove = z.colliderHandle;
+        const res = z.takeDamage(ev.damage);
+        if (res.eliminated || ev.eliminated) {
+          if (z.alive) z.takeDamage(9999);
+          if (handleToRemove !== null) this.zombieManager.colliderToZombie.delete(handleToRemove);
+          this.zombieManager.totalSlain += 1;
+          this.uiManager.addKillFeed(ev.shooterName || 'TEAMMATE', z.callsign, 'CO-OP');
+        }
+      },
       onMatchResults: (res) => {
         if (!this.isOnlineMatch) return;
         const myId = this.profileStore.data.playerId;
@@ -526,6 +544,7 @@ export class GameEngine {
     this.safeZoneManager.init();
     this.zoneDevices.init();
     this.effectsManager.init();
+    this.throwableManager?.init();
     this.uiManager.minimap.bakeTerrain();
     this.uiManager.clearKillFeed();
 
@@ -637,6 +656,7 @@ export class GameEngine {
     this.safeZoneManager?.dispose();
     this.zoneDevices?.dispose();
     this.effectsManager?.dispose();
+    this.throwableManager?.dispose();
     this.environmentManager?.dispose();
     this.environmentManager = null;
 
@@ -1079,12 +1099,13 @@ export class GameEngine {
         (dist) => this.audioManager.playZombieGroan(Math.max(0, 1 - dist / 40)),
         (clearedWave) => {
           this.uiManager.addKillFeed('ZOMBIE HORDE', `WAVE ${clearedWave} CLEARED!`, '+AMMO');
-          if (this.playerController?.alive) {
-            this.playerController.shield = Math.min(100, this.playerController.shield + 40);
-            for (const s of this.playerController.slots) {
-              if (s) s.reserve += WeaponDefs[s.id].magSize * 2;
+            if (this.playerController?.alive) {
+              this.playerController.shield = Math.min(100, this.playerController.shield + 40);
+              this.playerController.grenades = Math.min(5, (this.playerController.grenades || 0) + 2);
+              for (const s of this.playerController.slots) {
+                if (s) s.reserve += WeaponDefs[s.id].magSize * 2;
+              }
             }
-          }
         }
       );
     }
@@ -1199,6 +1220,77 @@ export class GameEngine {
     const item = this.lootManager.getActiveItems().find((it) => it.id === id && it.active);
     if (item) {
       this._collectLootForPlayer(item);
+    }
+  }
+
+  _throwFragGrenade() {
+    const p = this.playerController;
+    if (!p || !p.alive || p.isDeploying || p.inVehicle || !this.throwableManager) return;
+    if ((p.grenades || 0) <= 0) {
+      this.uiManager.addKillFeed('FRAG', 'NO GRENADES LEFT', '0');
+      return;
+    }
+    p.grenades -= 1;
+    const origin = new THREE.Vector3(p.position.x, p.position.y + 1.45, p.position.z);
+    const dir = new THREE.Vector3();
+    this.cameraManager.getAimDirection(dir);
+    this.throwableManager.throwFrag(origin, dir);
+    this.uiManager.addKillFeed('FRAG', `GRENADE THROWN (${p.grenades} LEFT)`, 'G');
+  }
+
+  _handleExplosion(pos, radius, maxDmg) {
+    this.audioManager.playWeaponFire('SHOTGUN', 0.95);
+    this.effectsManager.spawnImpact(pos, 0xff9f2b, 10);
+    const player = this.playerController;
+    if (!player) return;
+
+    // Damage zombies inside blast radius
+    if (this.zombieManager) {
+      for (const z of this.zombieManager.zombies) {
+        if (!z.alive) continue;
+        const d = Math.hypot(z.position.x - pos.x, z.position.z - pos.z);
+        if (d <= radius) {
+          const dmg = Math.round(maxDmg * (1 - d / (radius * 1.15)));
+          const handleToRemove = z.colliderHandle;
+          const res = z.takeDamage(dmg);
+          player.damageDealt += dmg;
+          this.uiManager.triggerHitmarker(res.eliminated);
+          if (res.eliminated) {
+            if (handleToRemove !== null) this.zombieManager.colliderToZombie.delete(handleToRemove);
+            player.kills += 1;
+            this.zombieManager.totalSlain += 1;
+            this.audioManager.playElimination();
+            this.uiManager.showEliminationToast(z.callsign);
+            this.lootManager.spawnPickup(LootType.AMMO, z.position.x, z.position.z);
+          }
+          if (this.isOnlineMatch) {
+            this.netClient.sendZombieDamage({
+              zombieId: z.id,
+              wave: this.zombieManager.wave,
+              damage: dmg,
+              isHeadshot: false,
+              eliminated: res.eliminated,
+            });
+          }
+        }
+      }
+    }
+
+    // Damage offline bots inside blast radius
+    if (!this.isOnlineMatch && this.botManager) {
+      for (const bot of this.botManager.bots) {
+        if (!bot.alive) continue;
+        const d = Math.hypot(bot.position.x - pos.x, bot.position.z - pos.z);
+        if (d <= radius) {
+          const dmg = Math.round(maxDmg * (1 - d / (radius * 1.15)));
+          const res = bot.takeDamage(dmg);
+          player.damageDealt += dmg;
+          this.uiManager.triggerHitmarker(res.eliminated);
+          if (res.eliminated) {
+            this._onOpponentEliminated(bot, player.callsign, 'FRAG', true);
+          }
+        }
+      }
     }
   }
 
@@ -1422,6 +1514,13 @@ export class GameEngine {
               this.lootManager.spawnPickup(LootType.AMMO, hitZombie.position.x, hitZombie.position.z);
             }
             if (this.isOnlineMatch) {
+              this.netClient.sendZombieDamage({
+                zombieId: hitZombie.id,
+                wave: this.zombieManager.wave,
+                damage: dmg,
+                isHeadshot,
+                eliminated: zRes.eliminated,
+              });
               this.netClient.sendWeaponFire({
                 weaponId: def.id,
                 start: { x: this._muzzlePos.x, y: this._muzzlePos.y, z: this._muzzlePos.z },
@@ -1715,6 +1814,9 @@ export class GameEngine {
       this._updateAimAssist(dt);
       this.zoneDevices?.update(dt);
       this.effectsManager.update(dt);
+      this.throwableManager?.update(dt, (pos, radius, maxDmg) => {
+        this._handleExplosion(pos, radius, maxDmg);
+      });
       this.trainingTargets?.update(dt);
       this.zombieManager?.updateVisuals(dt);
       this.vehicleManager?.updateVisuals();

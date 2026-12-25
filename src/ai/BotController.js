@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getTerrainHeight } from '../world/TerrainNoise.js';
 import { WeaponDefs, WEAPON_IDS, createWeaponInstance } from '../weapons/WeaponDefs.js';
 import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
+import { getMaterialLibrary, createContactShadowMesh } from '../engine/MaterialLibrary.js';
 import { LootType } from '../world/LootManager.js';
 
 const CAPSULE_RADIUS = 0.4;
@@ -110,46 +111,96 @@ export class BotController {
 
   _buildMesh() {
     this._root.clear();
-    const matBody = new THREE.MeshStandardMaterial({ color: 0x262f3b, roughness: 0.78, flatShading: true });
-    const matArmor = new THREE.MeshStandardMaterial({ color: this.colorHex, roughness: 0.65, flatShading: true });
+    const mats = getMaterialLibrary();
+    const matBody = new THREE.MeshStandardMaterial({
+      color: 0x262f3b,
+      map: mats.armorFabricTex || null,
+      roughness: 0.78,
+      flatShading: true,
+    });
+    const matArmor = new THREE.MeshStandardMaterial({
+      color: this.colorHex,
+      roughness: 0.52,
+      metalness: 0.25,
+      flatShading: true,
+    });
     const matSkin = new THREE.MeshStandardMaterial({ color: 0xdcb494, roughness: 0.85, flatShading: true });
-    const matVisor = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4, flatShading: true });
+    const matVisor = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 0.85,
+      roughness: 0.3,
+    });
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 0.32), matBody);
+    // Grounded contact shadow disc
+    this._root.add(createContactShadowMesh(0.7));
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.31), matBody);
     torso.position.y = 1.12;
     torso.castShadow = true;
     this._root.add(torso);
 
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.44, 0.36), matArmor);
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.37), matArmor);
     vest.position.y = 1.16;
     vest.castShadow = true;
     this._root.add(vest);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), matSkin);
+    // Shoulder pauldrons & utility belt
+    const pGeo = new THREE.BoxGeometry(0.22, 0.13, 0.26);
+    const pL = new THREE.Mesh(pGeo, matArmor);
+    pL.position.set(-0.38, 1.4, 0);
+    pL.rotation.z = 0.2;
+    const pR = pL.clone();
+    pR.position.x = 0.38;
+    pR.rotation.z = -0.2;
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.1, 0.34), mats.rubber);
+    belt.position.y = 0.81;
+    this._root.add(pL, pR, belt);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), matSkin);
     head.position.y = 1.62;
     head.castShadow = true;
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.2, 0.39), matArmor);
-    helmet.position.y = 1.74;
+    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.2, 0.4), matArmor);
+    helmet.position.set(0, 1.74, 0.01);
     helmet.castShadow = true;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.06), matVisor);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.1, 0.07), matVisor);
     visor.position.set(0, 1.65, -0.18);
     this._root.add(head, helmet, visor);
 
-    const makeLimb = (w, h, d, mat, px, py, offsetY) => {
+    const makeArm = (px) => {
       const pivot = new THREE.Group();
-      pivot.position.set(px, py, 0);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.y = offsetY;
-      mesh.castShadow = true;
-      pivot.add(mesh);
+      pivot.position.set(px, 1.38, 0);
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.27, 0.17), matBody);
+      upper.position.y = -0.14;
+      upper.castShadow = true;
+      const fore = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.27, 0.15), matArmor);
+      fore.position.y = -0.39;
+      fore.castShadow = true;
+      pivot.add(upper, fore);
       this._root.add(pivot);
       return pivot;
     };
 
-    this._parts.armL = makeLimb(0.18, 0.54, 0.18, matBody, -0.39, 1.38, -0.22);
-    this._parts.armR = makeLimb(0.18, 0.54, 0.18, matBody, 0.39, 1.38, -0.22);
-    this._parts.legL = makeLimb(0.22, 0.62, 0.22, matArmor, -0.15, 0.78, -0.31);
-    this._parts.legR = makeLimb(0.22, 0.62, 0.22, matArmor, 0.15, 0.78, -0.31);
+    const makeLeg = (px) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(px, 0.78, 0);
+      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.22), matArmor);
+      thigh.position.y = -0.16;
+      thigh.castShadow = true;
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.28, 0.2), matBody);
+      shin.position.y = -0.46;
+      shin.castShadow = true;
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.14, 0.28), mats.rubber);
+      boot.position.set(0, -0.66, -0.04);
+      pivot.add(thigh, shin, boot);
+      this._root.add(pivot);
+      return pivot;
+    };
+
+    this._parts.armL = makeArm(-0.39);
+    this._parts.armR = makeArm(0.39);
+    this._parts.legL = makeLeg(-0.15);
+    this._parts.legR = makeLeg(0.15);
 
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.4, 0.19), matArmor);
     pack.position.set(0, 1.15, 0.24);
