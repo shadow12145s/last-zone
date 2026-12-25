@@ -6,6 +6,13 @@ import {
   getTerrainSlope,
   seededRandom,
 } from './TerrainNoise.js';
+import {
+  getConcreteTexture,
+  getMetalPanelTexture,
+  getWoodPlankTexture,
+  getHazardStripeTexture,
+  getTerrainDetailTexture,
+} from '../engine/ProceduralTextures.js';
 
 /**
  * Builds and manages VEYRON ISLAND: terrain, ocean water, roads,
@@ -86,10 +93,12 @@ export class EnvironmentManager {
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
 
+    const terrainDetail = getTerrainDetailTexture();
     const material = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.02,
+      map: terrainDetail || null,
+      roughness: 0.9,
+      metalness: 0.04,
       flatShading: true,
     });
 
@@ -121,17 +130,31 @@ export class EnvironmentManager {
   }
 
   _buildWater() {
-    const waterGeo = new THREE.PlaneGeometry(1400, 1400, 32, 32);
+    const waterGeo = new THREE.PlaneGeometry(1400, 1400, 48, 48);
     waterGeo.rotateX(-Math.PI / 2);
 
     const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x1d6f96,
-      roughness: 0.25,
-      metalness: 0.15,
+      color: 0x166b96,
+      roughness: 0.14,
+      metalness: 0.35,
+      envMapIntensity: 1.35,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.84,
       flatShading: true,
     });
+    waterMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = { value: 0 };
+      waterMat.userData.shader = shader;
+      shader.vertexShader =
+        'uniform float uTime;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vec4 wp = modelMatrix * vec4(transformed, 1.0);
+           transformed.y += sin(wp.x * 0.08 + uTime * 1.4) * 0.14 + cos(wp.z * 0.09 - uTime * 1.1) * 0.12;`
+        );
+    };
+    waterMat.customProgramCacheKey = () => 'veyron-ocean-waves';
 
     const water = new THREE.Mesh(waterGeo, waterMat);
     water.position.y = ISLAND_CONFIG.waterLevel;
@@ -142,25 +165,37 @@ export class EnvironmentManager {
   }
 
   _buildCompounds() {
+    const concreteTex = getConcreteTexture();
+    const metalTex = getMetalPanelTexture();
+    const woodTex = getWoodPlankTexture();
+    const hazardTex = getHazardStripeTexture();
+
     const matConcrete = new THREE.MeshStandardMaterial({
-      color: 0x9aa3ad,
-      roughness: 0.88,
+      color: 0xc2cbd4,
+      map: concreteTex || null,
+      roughness: 0.82,
+      metalness: 0.06,
       flatShading: true,
     });
     const matDarkSteel = new THREE.MeshStandardMaterial({
-      color: 0x3b4859,
-      roughness: 0.65,
-      metalness: 0.25,
+      color: 0x62748a,
+      map: metalTex || null,
+      roughness: 0.44,
+      metalness: 0.62,
+      envMapIntensity: 1.1,
       flatShading: true,
     });
     const matAccentOrange = new THREE.MeshStandardMaterial({
-      color: 0xd97724,
-      roughness: 0.72,
+      color: 0xffffff,
+      map: hazardTex || null,
+      roughness: 0.58,
+      metalness: 0.18,
       flatShading: true,
     });
     const matWood = new THREE.MeshStandardMaterial({
-      color: 0x8b5e3c,
-      roughness: 0.85,
+      color: 0xc8a484,
+      map: woodTex || null,
+      roughness: 0.82,
       flatShading: true,
     });
 
@@ -647,7 +682,11 @@ export class EnvironmentManager {
   update(elapsedTime) {
     if (this._waterMesh) {
       this._waterMesh.position.y =
-        ISLAND_CONFIG.waterLevel + Math.sin(elapsedTime * 1.35) * 0.08;
+        ISLAND_CONFIG.waterLevel + Math.sin(elapsedTime * 1.15) * 0.06;
+      const wShader = this._waterMesh.material?.userData?.shader;
+      if (wShader?.uniforms?.uTime) {
+        wShader.uniforms.uTime.value = elapsedTime;
+      }
     }
     for (let i = 0; i < this._turbineRotors.length; i += 1) {
       this._turbineRotors[i].rotation.z = elapsedTime * 1.35;

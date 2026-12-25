@@ -1,0 +1,14 @@
+{
+  "version": "1.0.0",
+  "note": "Drop custom or ElevenLabs-generated MP3/OGG files under public/assets/audio/music/ and list their relative URLs below to replace the built-in Web Audio synthwave soundtrack.",
+  "tracks": {
+    "MENU": null,
+    "LOBBY": null,
+    "GAMEPLAY": null,
+    "ZOMBIE": null
+  },
+  "stingers": {
+    "VICTORY": null,
+    "DEFEAT": null
+  }
+}

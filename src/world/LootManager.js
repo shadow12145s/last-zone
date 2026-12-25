@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight, seededRandom } from './TerrainNoise.js';
 import { WEAPON_IDS, WeaponDefs } from '../weapons/WeaponDefs.js';
+import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 
 export const LootType = Object.freeze({
   WEAPON: 'WEAPON',
@@ -131,7 +132,9 @@ export class LootManager {
 
     if (type === LootType.WEAPON) {
       const def = WeaponDefs[weaponId] || WeaponDefs.AR;
-      itemMesh = new THREE.Mesh(this._sharedGeos.weaponBody, this._sharedMats[`weapon_${def.id}`]);
+      itemMesh = buildWeaponMesh(def.id);
+      itemMesh.scale.setScalar(1.05);
+      itemMesh.rotation.z = 0.22;
       ringMesh = new THREE.Mesh(this._sharedGeos.ring, this._sharedMats[`ring_${def.id}`]);
       label = def.name;
     } else if (type === LootType.MEDKIT) {
@@ -209,6 +212,13 @@ export class LootManager {
     const item = this._items[idx];
     item.active = false;
     this._root.remove(item.group);
+    if (item.type === LootType.WEAPON && item.itemMesh) {
+      item.itemMesh.traverse((c) => {
+        c.geometry?.dispose?.();
+        if (Array.isArray(c.material)) c.material.forEach((m) => m?.dispose?.());
+        else c.material?.dispose?.();
+      });
+    }
     this._items.splice(idx, 1);
     return item;
   }
@@ -223,6 +233,15 @@ export class LootManager {
   }
 
   dispose() {
+    for (const item of this._items) {
+      if (item.type === LootType.WEAPON && item.itemMesh) {
+        item.itemMesh.traverse((c) => {
+          c.geometry?.dispose?.();
+          if (Array.isArray(c.material)) c.material.forEach((m) => m?.dispose?.());
+          else c.material?.dispose?.();
+        });
+      }
+    }
     this._items = [];
     this._root.clear();
     if (this._root.parent) {

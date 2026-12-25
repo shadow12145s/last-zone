@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { strict as assert } from 'node:assert';
 import { MinimapRenderer } from '../src/ui/MinimapRenderer.js';
+import { SOUNDTRACKS, midiToHz } from '../src/audio/SoundtrackDefs.js';
+import { AudioManager } from '../src/audio/AudioManager.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -75,7 +77,30 @@ minimap.render(
 );
 assert.equal(mockCtx.calls.filter((c) => c[0] === 'fillRect').length, 2, 'Expected 2 zone device markers drawn');
 
+console.log('6. Checking multi-layer soundtrack definitions & AudioManager metadata...');
+for (const id of ['MENU', 'LOBBY', 'GAMEPLAY', 'ZOMBIE']) {
+  const tr = SOUNDTRACKS[id];
+  assert(tr && tr.bpm >= 90 && tr.steps === 32, `Invalid soundtrack ${id}`);
+  assert.equal(tr.bass.length, 32, `${id} bass should have 32 steps`);
+  assert.equal(tr.lead.length, 32, `${id} lead should have 32 steps`);
+  assert.equal(tr.arp.length, 32, `${id} arp should have 32 steps`);
+  assert.equal(tr.kick.length, 32, `${id} kick should have 32 steps`);
+  assert.equal(tr.snare.length, 32, `${id} snare should have 32 steps`);
+  assert.equal(tr.hat.length, 32, `${id} hat should have 32 steps`);
+  assert(Object.keys(tr.chords).length >= 4, `${id} should have >= 4 chords`);
+}
+assert(Math.abs(midiToHz(69) - 440) < 0.01, 'A4 should be 440 Hz');
+const audioMgr = new AudioManager();
+audioMgr.setMusicTrack('ZOMBIE');
+const info = audioMgr.getTrackInfo();
+assert.equal(info.mode, 'ZOMBIE');
+assert.equal(info.title, 'Outbreak Protocol');
+assert.equal(typeof audioMgr.playDefeat, 'function');
+assert.equal(typeof audioMgr.loadCustomSongFile, 'function');
+audioMgr.dispose();
+
 console.log('ALL UI CONTRACT VERIFICATION TESTS PASSED!', {
   domBindings: idMatches.length,
   deviceMarkersDrawn: 2,
+  soundtracks: Object.keys(SOUNDTRACKS).length,
 });

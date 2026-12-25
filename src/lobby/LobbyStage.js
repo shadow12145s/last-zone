@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { CharacterSkins } from '../core/ProfileStore.js';
+import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
+import { getConcreteTexture, getHazardStripeTexture } from '../engine/ProceduralTextures.js';
 
 function createLabelSprite(text, isReady = false, isLocal = false) {
   const canvas = document.createElement('canvas');
@@ -46,30 +48,34 @@ function createTerminalScreenMaterial() {
   return new THREE.MeshBasicMaterial({ map: tex });
 }
 
-function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
+function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true, weaponId = 'AR') {
   const skin = CharacterSkins[skinId] || CharacterSkins.VANGUARD;
   const root = new THREE.Group();
 
   const matSuit = new THREE.MeshStandardMaterial({
     color: skin.armorColor,
-    roughness: 0.72,
+    roughness: 0.65,
+    metalness: 0.14,
     flatShading: true,
   });
   const matArmor = new THREE.MeshStandardMaterial({
     color: 0x1a222d,
-    roughness: 0.65,
+    roughness: 0.44,
+    metalness: 0.55,
+    envMapIntensity: 1.15,
     flatShading: true,
   });
   const matAccent = new THREE.MeshStandardMaterial({
     color: skin.accentColor,
-    roughness: 0.42,
+    roughness: 0.35,
     emissive: skin.accentColor,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.42,
     flatShading: true,
   });
   const matHelmet = new THREE.MeshStandardMaterial({
     color: skin.helmetColor,
-    roughness: 0.68,
+    roughness: 0.5,
+    metalness: 0.35,
     flatShading: true,
   });
   const matSkin = new THREE.MeshStandardMaterial({
@@ -85,7 +91,18 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
 
   const vest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.37), matArmor);
   vest.position.y = 1.15;
+  vest.castShadow = true;
   root.add(vest);
+
+  // Tactical shoulder pauldrons & backpack
+  const padGeo = new THREE.BoxGeometry(0.2, 0.16, 0.24);
+  const padL = new THREE.Mesh(padGeo, matArmor);
+  padL.position.set(-0.37, 1.34, 0);
+  const padR = padL.clone();
+  padR.position.x = 0.37;
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.2), matArmor);
+  pack.position.set(0, 1.16, -0.24);
+  root.add(padL, padR, pack);
 
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), matSkin);
   head.position.y = 1.63;
@@ -93,12 +110,12 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
   root.add(head);
 
   const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.36), matHelmet);
-  helmet.position.y = 1.74;
-  root.add(helmet);
+  helmet.position.y = 0.11;
+  head.add(helmet);
 
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.08, 0.08), matAccent);
-  visor.position.set(0, 1.66, 0.16);
-  root.add(visor);
+  visor.position.set(0, 0.03, 0.16);
+  head.add(visor);
 
   const armGeo = new THREE.BoxGeometry(0.16, 0.56, 0.16);
   const armL = new THREE.Mesh(armGeo, matSuit);
@@ -109,12 +126,15 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
   const armR = new THREE.Mesh(armGeo, matSuit);
   armR.position.set(0.4, 1.12, 0);
   armR.rotation.z = -0.08;
+  let weaponMesh = null;
   if (hasWeapon) {
-    armR.rotation.x = -0.78;
-    armR.rotation.y = -0.35;
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 0.72), matArmor);
-    gun.position.set(-0.08, -0.22, 0.24);
-    armR.add(gun);
+    armR.rotation.x = -0.82;
+    armR.rotation.y = -0.32;
+    weaponMesh = buildWeaponMesh(weaponId);
+    weaponMesh.scale.setScalar(1.05);
+    weaponMesh.rotation.y = Math.PI;
+    weaponMesh.position.set(-0.08, -0.22, 0.26);
+    armR.add(weaponMesh);
   }
   root.add(armR);
 
@@ -127,7 +147,7 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
   legR.position.set(0.15, 0.44, -0.03);
   root.add(legR);
 
-  return { root, armL, armR, torso, head };
+  return { root, armL, armR, torso, head, weaponMesh, vest };
 }
 
 function buildLobbyMotorcycle() {
@@ -166,12 +186,19 @@ function buildReconDrone(accentMat, hullMat) {
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.26, 1.25), hullMat);
   g.add(body);
-  const rotorGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.06, 10);
-  const r1 = new THREE.Mesh(rotorGeo, accentMat);
-  r1.position.set(-0.85, 0.08, 0);
-  const r2 = new THREE.Mesh(rotorGeo, accentMat);
-  r2.position.set(0.85, 0.08, 0);
-  g.add(r1, r2);
+  const bladeGeo = new THREE.BoxGeometry(1.15, 0.03, 0.1);
+  const r1 = new THREE.Mesh(bladeGeo, accentMat);
+  r1.position.set(-0.85, 0.14, 0);
+  const r2 = new THREE.Mesh(bladeGeo, accentMat);
+  r2.position.set(0.85, 0.14, 0);
+  const strobe = new THREE.Mesh(
+    new THREE.SphereGeometry(0.09, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xf43f5e })
+  );
+  strobe.position.set(0, -0.18, 0.4);
+  g.add(r1, r2, strobe);
+  g.userData.rotors = [r1, r2];
+  g.userData.strobe = strobe;
   return g;
 }
 
@@ -187,6 +214,8 @@ export class LobbyStage {
     this._root.name = 'LobbyStage3D';
     this._stageCenter = new THREE.Vector3(14, 7.6, 12);
     this._beaconRing = null;
+    this._outerRing = null;
+    this._embers = null;
     this._beaconLight = null;
     this._drones = [];
     this._slotAvatars = [];
@@ -212,16 +241,30 @@ export class LobbyStage {
     const cy = this._stageCenter.y;
     const cz = this._stageCenter.z;
 
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x333c48, roughness: 0.85, flatShading: true });
+    const concreteTex = getConcreteTexture();
+    const hazardTex = getHazardStripeTexture();
+    const padMat = new THREE.MeshStandardMaterial({
+      color: 0x4b5563,
+      map: concreteTex || null,
+      roughness: 0.72,
+      metalness: 0.18,
+      flatShading: true,
+    });
+    const hazardMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: hazardTex || null,
+      roughness: 0.62,
+      metalness: 0.22,
+    });
     const cyanGlowMat = new THREE.MeshStandardMaterial({
       color: 0x2ee6a6,
       emissive: 0x10b981,
-      emissiveIntensity: 0.42,
-      roughness: 0.35,
+      emissiveIntensity: 0.65,
+      roughness: 0.28,
     });
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x4b5842, roughness: 0.88, flatShading: true });
-    const techCaseMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.55, flatShading: true });
-    const structureMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, flatShading: true });
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x4b5842, roughness: 0.84, flatShading: true });
+    const techCaseMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4, metalness: 0.45, flatShading: true });
+    const structureMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8, flatShading: true });
 
     // Broad scenic concrete overlook terrace facing open valley & bay
     const deck = new THREE.Mesh(new THREE.BoxGeometry(16, 0.5, 9), padMat);
@@ -229,11 +272,46 @@ export class LobbyStage {
     deck.receiveShadow = true;
     this._root.add(deck);
 
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.05, 8, 36), cyanGlowMat);
+    // Front hazard curb trim
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(16.05, 0.14, 0.34), hazardMat);
+    curb.position.set(cx, cy + 0.22, cz + 4.4);
+    this._root.add(curb);
+
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.055, 8, 48), cyanGlowMat);
     ring.rotation.x = Math.PI * 0.5;
-    ring.position.set(cx, cy + 0.26, cz + 0.4);
+    ring.position.set(cx, cy + 0.27, cz + 0.4);
     this._root.add(ring);
     this._beaconRing = ring;
+
+    const outerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(4.75, 0.032, 6, 24, Math.PI * 1.45),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 })
+    );
+    outerRing.rotation.x = Math.PI * 0.5;
+    outerRing.position.set(cx, cy + 0.28, cz + 0.4);
+    this._root.add(outerRing);
+    this._outerRing = outerRing;
+
+    // Floating sunset atmospheric dust / ember motes around overlook
+    const emberCount = 56;
+    const emberPos = new Float32Array(emberCount * 3);
+    for (let i = 0; i < emberCount; i += 1) {
+      emberPos[i * 3] = cx + (((i * 37) % 100) / 100 - 0.5) * 14;
+      emberPos[i * 3 + 1] = cy + 0.5 + (((i * 73) % 100) / 100) * 5.2;
+      emberPos[i * 3 + 2] = cz + (((i * 53) % 100) / 100 - 0.5) * 8;
+    }
+    const emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+    const emberMat = new THREE.PointsMaterial({
+      color: 0xffd28a,
+      size: 0.09,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const embers = new THREE.Points(emberGeo, emberMat);
+    this._root.add(embers);
+    this._embers = embers;
 
     // Left Overlook Prop: Cruiser Motorcycle + Overlook Tree
     const bike = buildLobbyMotorcycle();
@@ -330,6 +408,7 @@ export class LobbyStage {
       [1.9, -1.25, 0.88],
     ];
 
+    const showcaseWeapons = ['AR', 'LMG', 'BURST', 'SNIPER', 'SHOTGUN', 'SMG', 'PISTOL', 'AR'];
     const activePlayers = slots.filter(Boolean);
     for (let i = 0; i < Math.min(8, activePlayers.length); i += 1) {
       const slot = activePlayers[i];
@@ -338,7 +417,8 @@ export class LobbyStage {
       holder.position.set(cx + ox, cy, cz + oz);
       holder.scale.setScalar(scale);
 
-      const soldier = buildLobbySoldier(slot.skinId || 'VANGUARD', true);
+      const weaponId = slot.weaponId || showcaseWeapons[i % showcaseWeapons.length];
+      const soldier = buildLobbySoldier(slot.skinId || 'VANGUARD', true, weaponId);
       holder.add(soldier.root);
 
       const isLocal = slot.playerId === localPlayerId;
@@ -371,31 +451,54 @@ export class LobbyStage {
 
   update(dt, camera) {
     this._elapsed += dt;
+    const t = this._elapsed;
 
     if (this._beaconRing) {
-      this._beaconRing.rotation.z = this._elapsed * 0.2;
+      this._beaconRing.rotation.z = t * 0.22;
+      this._beaconRing.material.emissiveIntensity = 0.55 + Math.sin(t * 2.6) * 0.22;
+    }
+    if (this._outerRing) {
+      this._outerRing.rotation.z = -t * 0.34;
     }
     if (this._beaconLight) {
-      this._beaconLight.intensity = 5.4 + Math.sin(this._elapsed * 2.2) * 0.4;
+      this._beaconLight.intensity = 5.4 + Math.sin(t * 2.2) * 0.5;
+    }
+    if (this._embers) {
+      this._embers.position.y = Math.sin(t * 0.65) * 0.35;
+      this._embers.rotation.y = Math.sin(t * 0.14) * 0.04;
     }
 
     for (let i = 0; i < this._drones.length; i += 1) {
       const d = this._drones[i];
       d.mesh.position.set(
-        d.baseX + Math.sin(this._elapsed * d.speed + i) * d.amp,
-        d.baseY + Math.cos(this._elapsed * 1.6 + i) * 0.2,
-        d.baseZ
+        d.baseX + Math.sin(t * d.speed + i) * d.amp,
+        d.baseY + Math.cos(t * 1.6 + i) * 0.22,
+        d.baseZ + Math.sin(t * 0.4 + i) * 0.35
       );
+      d.mesh.rotation.z = -Math.cos(t * d.speed + i) * 0.08;
+      if (d.mesh.userData.rotors) {
+        d.mesh.userData.rotors[0].rotation.y = t * 24;
+        d.mesh.userData.rotors[1].rotation.y = -t * 24;
+      }
+      if (d.mesh.userData.strobe) {
+        d.mesh.userData.strobe.visible = Math.floor(t * 2.2 + i) % 2 === 0;
+      }
     }
 
     for (const av of this._slotAvatars) {
-      const breath = Math.sin(this._elapsed * 2.2 + av.phaseOffset) * 0.02;
+      const p = av.phaseOffset;
+      const breath = Math.sin(t * 2.3 + p) * 0.022;
       av.soldier.torso.position.y = 1.12 + breath;
-      av.soldier.head.position.y = 1.63 + breath * 1.1;
+      av.soldier.vest.position.y = 1.15 + breath;
+      av.soldier.head.position.y = 1.63 + breath * 1.15;
+      av.soldier.head.rotation.y = Math.sin(t * 0.85 + p) * 0.16;
+      av.soldier.armL.rotation.x = Math.sin(t * 1.2 + p) * 0.06;
+      av.soldier.armR.rotation.x = -0.82 + Math.sin(t * 1.55 + p) * 0.065;
+      av.soldier.armR.rotation.y = -0.32 + Math.cos(t * 0.9 + p) * 0.05;
       if (av.isHero) {
-        av.group.rotation.y = this._userPreviewYaw + Math.sin(this._elapsed * 0.5) * 0.06;
+        av.group.rotation.y = this._userPreviewYaw + Math.sin(t * 0.5) * 0.07;
       } else {
-        av.group.rotation.y = Math.sin(this._elapsed * 0.4 + av.phaseOffset) * 0.08;
+        av.group.rotation.y = Math.sin(t * 0.4 + p) * 0.09;
       }
     }
 
@@ -404,12 +507,12 @@ export class LobbyStage {
       const cy = this._stageCenter.y;
       const cz = this._stageCenter.z;
       if (this.matchmakingView) {
-        camera.position.set(cx + 1.35, cy + 1.72, cz + 4.25);
+        camera.position.set(cx + 1.35 + Math.sin(t * 0.4) * 0.12, cy + 1.72, cz + 4.25);
         camera.lookAt(cx + 1.35, cy + 1.26, cz - 0.8);
       } else {
         const camZ = this.wideSquadView ? cz + 6.4 : cz + 4.95;
-        const camY = this.wideSquadView ? cy + 2.05 : cy + 1.85;
-        const camBobX = Math.sin(this._elapsed * 0.3) * 0.22;
+        const camY = this.wideSquadView ? cy + 2.05 : cy + 1.85 + Math.sin(t * 0.5) * 0.06;
+        const camBobX = Math.sin(t * 0.34) * 0.28;
         camera.position.set(cx + camBobX, camY, camZ);
         camera.lookAt(cx, cy + 1.15, cz - 1.2);
       }
@@ -420,6 +523,8 @@ export class LobbyStage {
     this._slotAvatars = [];
     this._drones = [];
     this._beaconRing = null;
+    this._outerRing = null;
+    this._embers = null;
     this._beaconLight = null;
     if (this._root && this._root.parent) {
       this._root.parent.remove(this._root);

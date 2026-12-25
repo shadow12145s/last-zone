@@ -120,6 +120,7 @@ export class GameEngine {
 
     this.sceneManager = new SceneManager(this.quality);
     this.rendererManager = new RendererManager(this.canvas, this.quality);
+    this.rendererManager.bakeEnvironment(this.sceneManager.scene);
     this.cameraManager = new CameraManager(this.quality);
     this.cameraManager.attachToScene(this.sceneManager.scene);
     this.cameraManager.setAspect(this.rendererManager.getAspect());
@@ -191,6 +192,15 @@ export class GameEngine {
       onUseShield: () => this.playerController?.startHeal('SHIELD'),
       onManualPickup: () => this._tryManualPickup(),
       onSaveSettings: (updated) => this._applySettings(updated),
+      onImportCustomSong: async (file) => {
+        const res = await this.audioManager.loadCustomSongFile(file);
+        this.uiManager.syncTrackInfo(this.audioManager.getTrackInfo(), res.ok ? null : res.reason);
+        return res;
+      },
+      onClearCustomSong: () => {
+        this.audioManager.clearCustomSong();
+        this.uiManager.syncTrackInfo(this.audioManager.getTrackInfo());
+      },
     });
 
     this.uiManager.setLoadingProgress(45, 'Initializing Rapier 3D physics...');
@@ -246,10 +256,13 @@ export class GameEngine {
       state === GameState.DEPLOYMENT ||
       state === GameState.PLAYING
     ) {
-      this.audioManager.setMusicTrack('GAMEPLAY');
+      const isZombie =
+        this.activeMode === 'OFFLINE_ZOMBIE' || this.activeMode === 'ONLINE_ZOMBIE';
+      this.audioManager.setMusicTrack(isZombie ? 'ZOMBIE' : 'GAMEPLAY');
     } else if (state === GameState.PAUSED || state === GameState.RESULTS) {
       this.audioManager.setMusicTrack('NONE');
     }
+    this.uiManager?.syncTrackInfo?.(this.audioManager.getTrackInfo());
   }
 
   _bindStageDragPreview() {
@@ -1370,6 +1383,8 @@ export class GameEngine {
 
     if (isVictory) {
       this.audioManager.playVictory();
+    } else {
+      this.audioManager.playDefeat();
     }
 
     const kills = this.playerController?.kills || 0;
@@ -1505,6 +1520,7 @@ export class GameEngine {
       );
 
       this.environmentManager.update(this._elapsedTime);
+      this.sceneManager.updateSkyTime(this._elapsedTime);
       this.sceneManager.updateSunTarget(
         this.playerController.position.x,
         this.playerController.position.z
@@ -1570,6 +1586,7 @@ export class GameEngine {
       this._elapsedTime += dt;
       this.lobbyStage?.update(dt, this.cameraManager.camera);
       this.environmentManager?.update(this._elapsedTime);
+      this.sceneManager.updateSkyTime(this._elapsedTime);
       this.sceneManager.updateSunTarget(14, 12);
       if (this.stateManager.is(GameState.MATCHMAKING)) {
         this.uiManager.tickMatchmakingTimer();

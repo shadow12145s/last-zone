@@ -226,6 +226,9 @@ export class UIManager {
       settingAutoloot: document.getElementById('setting-autoloot'),
       settingTouchHud: document.getElementById('setting-touch-hud'),
       settingServerUrl: document.getElementById('setting-server-url'),
+      settingNowPlaying: document.getElementById('setting-now-playing'),
+      settingCustomSongInput: document.getElementById('setting-custom-song-input'),
+      btnClearCustomSong: document.getElementById('btn-clear-custom-song'),
     };
 
     this.minimap = new MinimapRenderer(this.elements.minimapCanvas);
@@ -385,6 +388,18 @@ export class UIManager {
     };
     this.elements.btnSettings?.addEventListener('click', openSettings);
     this.elements.btnPauseSettings?.addEventListener('click', openSettings);
+
+    this.elements.settingCustomSongInput?.addEventListener('change', async (e) => {
+      const file = e.target?.files?.[0];
+      if (!file) return;
+      handlers.onUiClick?.();
+      await handlers.onImportCustomSong?.(file);
+      e.target.value = '';
+    });
+    this.elements.btnClearCustomSong?.addEventListener('click', () => {
+      handlers.onUiClick?.();
+      handlers.onClearCustomSong?.();
+    });
 
     this.elements.btnSettingsClose?.addEventListener('click', () => {
       handlers.onUiClick?.();
@@ -622,6 +637,24 @@ export class UIManager {
     if (this.elements.settingTouchHud) this.elements.settingTouchHud.value = settings.touchOverride || 'auto';
     if (this.elements.settingServerUrl) this.elements.settingServerUrl.value = settings.serverUrl || '';
     this.syncMuteButton(Boolean(settings.muted));
+  }
+
+  syncTrackInfo(info, errorMsg = null) {
+    const el = this.elements.settingNowPlaying;
+    if (!el) return;
+    if (errorMsg) {
+      el.textContent = errorMsg;
+      el.classList.add('error');
+      return;
+    }
+    el.classList.remove('error');
+    if (!info || info.mode === 'NONE') {
+      el.textContent = 'Paused';
+      return;
+    }
+    el.textContent = info.bpm
+      ? `${info.title} (${info.bpm} BPM)`
+      : `${info.title}${info.isCustom ? ' [CUSTOM]' : ''}`;
   }
 
   syncMuteButton(muted) {

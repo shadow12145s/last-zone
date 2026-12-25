@@ -147,9 +147,9 @@ async function run() {
   assert.equal(safeZone.isInsideZone(safeZone.currentX + 200, safeZone.currentZ), false);
 
   console.log('5. Testing Zombie Horde Wave, Zone Devices & Multi-Part Weapon Meshes...');
-  for (const wId of ['AR', 'SMG', 'SHOTGUN', 'SNIPER']) {
+  for (const wId of ['AR', 'SMG', 'SHOTGUN', 'SNIPER', 'LMG', 'BURST', 'PISTOL']) {
     const mesh = buildWeaponMesh(wId);
-    assert.ok(mesh.children.length >= 4, `${wId} should build multi-part 3D geometry`);
+    assert.ok(mesh.children.length >= 7, `${wId} should build detailed multi-part 3D geometry (got ${mesh.children.length})`);
   }
 
   const zoneDevices = new ZoneDevices(sceneManager);

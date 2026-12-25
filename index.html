@@ -490,6 +490,20 @@
               <span>Mute All Audio</span>
               <input id="setting-muted" type="checkbox" />
             </label>
+            <div class="setting-row setting-song-row">
+              <span>Now Playing</span>
+              <strong id="setting-now-playing" class="song-now-label">Veyron Horizon (112 BPM)</strong>
+            </div>
+            <div class="setting-row setting-song-row">
+              <span>Custom Song (MP3/OGG)</span>
+              <div class="song-controls-inline">
+                <label class="btn btn-secondary btn-sm song-file-btn">
+                  LOAD
+                  <input id="setting-custom-song-input" type="file" accept="audio/*" hidden />
+                </label>
+                <button id="btn-clear-custom-song" class="btn btn-ghost btn-sm" type="button">DEFAULT</button>
+              </div>
+            </div>
             <label class="setting-row">
               <span>Auto-Loot Pickups</span>
               <input id="setting-autoloot" type="checkbox" checked />

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /**
  * Manages the WebGLRenderer lifecycle, high-DPI crisp resolution scaling,
@@ -41,6 +42,19 @@ export class RendererManager {
     this.resize();
   }
 
+  bakeEnvironment(scene) {
+    if (!scene || this._envRT) return;
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this._envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      scene.environment = this._envRT.texture;
+      scene.environmentIntensity = 0.72;
+      pmrem.dispose();
+    } catch {
+      // Fallback safely on constrained WebGL contexts
+    }
+  }
+
   resize() {
     const parent = this.canvas.parentElement;
     const width = Math.max(1, parent?.clientWidth || window.innerWidth);
@@ -67,6 +81,8 @@ export class RendererManager {
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     this.canvas.removeEventListener('webglcontextlost', this._onContextLost, false);
+    this._envRT?.dispose?.();
+    this._envRT = null;
     this.renderer.dispose();
   }
 }
