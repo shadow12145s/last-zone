@@ -1,5 +1,7 @@
 import { io } from 'socket.io-client';
 
+export const DEFAULT_ONLINE_SERVER = 'https://last-zone-online-8pxc.onrender.com';
+
 /**
  * Genuine Socket.IO multiplayer client using locally bundled socket.io-client.
  * Never simulates fake online rooms or players when offline.
@@ -21,10 +23,17 @@ export class MultiplayerClient {
   }
 
   resolveServerUrl(customUrl = '') {
-    const trimmed = String(customUrl || '').trim();
+    const trimmed = String(customUrl || '').trim().replace(/\/+$/, '');
     if (trimmed) return trimmed;
     if (typeof window !== 'undefined' && window.location) {
-      return window.location.origin;
+      const host = String(window.location.hostname || '').toLowerCase();
+      const origin = String(window.location.origin || '');
+      const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0';
+      const isRender = host.endsWith('.onrender.com');
+      if (origin && origin !== 'null' && origin.startsWith('http') && (isLocal || isRender)) {
+        return origin.replace(/\/+$/, '');
+      }
+      return DEFAULT_ONLINE_SERVER;
     }
     return 'http://localhost:3001';
   }
@@ -32,7 +41,7 @@ export class MultiplayerClient {
   connect(customUrl = '', profile = null) {
     const url = this.resolveServerUrl(customUrl);
     if (this.socket && this.connected && this.serverUrl === url) {
-      return Promise.resolve(true);
+      return Promise.resolve({ ok: true, error: null });
     }
 
     this.disconnect();
@@ -50,11 +59,12 @@ export class MultiplayerClient {
       };
 
       const socket = io(url, {
-        transports: ['websocket', 'polling'],
+        transports: ['polling', 'websocket'],
+        upgrade: true,
         reconnection: true,
-        reconnectionAttempts: 5,
-        reconnectionDelay: 1200,
-        timeout: 6500,
+        reconnectionAttempts: 6,
+        reconnectionDelay: 1000,
+        timeout: 15000,
         autoConnect: true,
       });
       this.socket = socket;
@@ -66,9 +76,9 @@ export class MultiplayerClient {
             connecting: false,
             error: 'Server unreachable (timeout)',
           });
-          done(false, 'Multiplayer server unreachable. Start Node server or check Settings > Server URL.');
+          done(false, 'Multiplayer server unreachable. Check internet or Settings > Server URL.');
         }
-      }, 6500);
+      }, 15500);
 
       socket.on('connect', () => {
         clearTimeout(failTimeout);
@@ -140,7 +150,7 @@ export class MultiplayerClient {
       return Promise.resolve({ ok: false, error: 'Not connected to multiplayer server.' });
     }
     return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve({ ok: false, error: 'Server request timed out.' }), 6000);
+      const timer = setTimeout(() => resolve({ ok: false, error: 'Server request timed out.' }), 10000);
       this.socket.emit(event, payload, (res) => {
         clearTimeout(timer);
         resolve(res || { ok: true });

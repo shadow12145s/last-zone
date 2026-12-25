@@ -180,6 +180,22 @@ async function run() {
     assert.equal(zmm2.room.slots[0].teamId, 0);
     assert.equal(zmm2.room.slots[1].teamId, 0);
 
+    // Regression: MultiplayerClient repeat connect() returns { ok: true } & auto-routes non-local origins to Render
+    const { MultiplayerClient, DEFAULT_ONLINE_SERVER } = await import('../src/multiplayer/MultiplayerClient.js');
+    const mpClient = new MultiplayerClient();
+    const prevWin = globalThis.window;
+    globalThis.window = { location: { hostname: 'shadow12145s.github.io', origin: 'https://shadow12145s.github.io' } };
+    assert.equal(mpClient.resolveServerUrl(''), DEFAULT_ONLINE_SERVER);
+    globalThis.window = { location: { hostname: 'last-zone-online-8pxc.onrender.com', origin: 'https://last-zone-online-8pxc.onrender.com' } };
+    assert.equal(mpClient.resolveServerUrl(''), 'https://last-zone-online-8pxc.onrender.com');
+    globalThis.window = prevWin;
+
+    const firstConn = await mpClient.connect(baseUrl, { playerId: 'RECON-1' });
+    assert.equal(firstConn.ok, true, 'First connect must return { ok: true }');
+    const secondConn = await mpClient.connect(baseUrl, { playerId: 'RECON-1' });
+    assert.equal(secondConn.ok, true, 'Repeat connect while connected must return { ok: true }');
+    mpClient.disconnect();
+
     console.log('ALL ONLINE MULTIPLAYER SERVER TESTS PASSED!');
   } finally {
     for (const s of sockets) {

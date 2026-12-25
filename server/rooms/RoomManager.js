@@ -6,6 +6,9 @@ const WEAPON_DAMAGE = Object.freeze({
   AR: 22,
   SHOTGUN: 52,
   SNIPER: 78,
+  LMG: 20,
+  BURST: 30,
+  PISTOL: 26,
 });
 
 function generateRoomCode(existing) {
@@ -79,18 +82,19 @@ export class RoomManager {
   }
 
   findPublicAvailableRoom(mode, map = 'VEYRON_ISLAND') {
+    let fallback = null;
     for (const room of this.rooms.values()) {
       if (
         !room.isPrivate &&
         room.state === 'LOBBY' &&
         room.mode === mode &&
-        room.map === map &&
         room.players.length < MAX_PLAYERS
       ) {
-        return room;
+        if (room.map === map) return room;
+        if (!fallback) fallback = room;
       }
     }
-    return null;
+    return fallback;
   }
 
   createRoom(socket, payload = {}) {
