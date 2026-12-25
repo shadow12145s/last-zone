@@ -1194,18 +1194,20 @@ export class GameEngine {
     let bestDot = Math.cos(maxAngleRad);
 
     const candidates = [];
+    const isZombieMode =
+      this.activeMode === 'OFFLINE_ZOMBIE' || this.activeMode === 'ONLINE_ZOMBIE';
     if (!this.isOnlineMatch) {
       for (const b of this.botManager.bots) {
         if (b.alive && !b.isDeploying) candidates.push({ x: b.position.x, y: b.position.y + 1.15, z: b.position.z, handle: b.colliderHandle });
       }
-      if (this.zombieManager) {
-        for (const z of this.zombieManager.zombies) {
-          if (z.alive) candidates.push({ x: z.position.x, y: z.position.y + 1.1, z: z.position.z, handle: z.colliderHandle });
-        }
-      }
     } else {
       for (const r of this.remotePlayers.values()) {
         if (r.alive) candidates.push({ x: r.position.x, y: r.position.y + 1.15, z: r.position.z, handle: null });
+      }
+    }
+    if (isZombieMode && this.zombieManager) {
+      for (const z of this.zombieManager.zombies) {
+        if (z.alive) candidates.push({ x: z.position.x, y: z.position.y + 1.1 * z.spec.scale, z: z.position.z, handle: z.colliderHandle });
       }
     }
 
@@ -1298,8 +1300,10 @@ export class GameEngine {
       );
       const envDist = hit ? hit.timeOfImpact : def.range;
 
-      // Online Remote Player check
-      if (this.isOnlineMatch) {
+      // Online Remote Player check (skip friendly-fire target override in co-op Zombie mode)
+      const isZombieMode =
+        this.activeMode === 'OFFLINE_ZOMBIE' || this.activeMode === 'ONLINE_ZOMBIE';
+      if (this.isOnlineMatch && !isZombieMode) {
         const remoteHit = this._findHitRemotePlayer(this._aimOrigin, this._aimDir, envDist);
         if (remoteHit) {
           this._hitPoint.copy(this._aimOrigin).addScaledVector(this._aimDir, remoteHit.dist);
@@ -1320,6 +1324,38 @@ export class GameEngine {
       if (hit) {
         this._hitPoint.copy(this._aimOrigin).addScaledVector(this._aimDir, hit.timeOfImpact);
         this.effectsManager.spawnTracer(this._muzzlePos, this._hitPoint);
+
+        // Zombie Horde Mode target check (must run in BOTH Offline and Online Co-op Zombie mode)
+        if (isZombieMode) {
+          const hitZombie = this.zombieManager?.getZombieByColliderHandle(hit.collider.handle);
+          if (hitZombie && hitZombie.alive) {
+            const isHeadshot = this._hitPoint.y - hitZombie.position.y >= 1.35 * hitZombie.spec.scale;
+            const dmg = def.damage * (isHeadshot ? 1.75 : 1);
+            const handleToRemove = hitZombie.colliderHandle;
+            const zRes = hitZombie.takeDamage(dmg);
+            player.shotsHit += 1;
+            player.damageDealt += dmg;
+            this.effectsManager.spawnImpact(this._hitPoint, isHeadshot ? 0xfbbf24 : 0x22c55e, 5);
+            this.uiManager.triggerHitmarker(isHeadshot);
+            this.audioManager.playHitmarker(isHeadshot);
+            if (zRes.eliminated) {
+              if (handleToRemove !== null) this.zombieManager.colliderToZombie.delete(handleToRemove);
+              player.kills += 1;
+              this.zombieManager.totalSlain += 1;
+              this.audioManager.playElimination();
+              this.uiManager.showEliminationToast(hitZombie.callsign);
+              this.lootManager.spawnPickup(LootType.AMMO, hitZombie.position.x, hitZombie.position.z);
+            }
+            if (this.isOnlineMatch) {
+              this.netClient.sendWeaponFire({
+                weaponId: def.id,
+                start: { x: this._muzzlePos.x, y: this._muzzlePos.y, z: this._muzzlePos.z },
+                end: { x: this._hitPoint.x, y: this._hitPoint.y, z: this._hitPoint.z },
+              });
+            }
+            continue;
+          }
+        }
 
         if (this.isOnlineMatch) {
           this.effectsManager.spawnImpact(this._hitPoint, 0xd1d5db, 3);
@@ -1345,27 +1381,6 @@ export class GameEngine {
             }
             continue;
           }
-        }
-
-        // Zombie Horde Mode target check
-        const hitZombie = this.zombieManager?.getZombieByColliderHandle(hit.collider.handle);
-        if (hitZombie && hitZombie.alive) {
-          const isHeadshot = this._hitPoint.y - hitZombie.position.y >= 1.35;
-          const dmg = def.damage * (isHeadshot ? 1.75 : 1);
-          const zRes = hitZombie.takeDamage(dmg);
-          player.shotsHit += 1;
-          player.damageDealt += dmg;
-          this.effectsManager.spawnImpact(this._hitPoint, isHeadshot ? 0xfbbf24 : 0x22c55e, 5);
-          this.uiManager.triggerHitmarker(isHeadshot);
-          this.audioManager.playHitmarker(isHeadshot);
-          if (zRes.eliminated) {
-            player.kills += 1;
-            this.zombieManager.totalSlain += 1;
-            this.audioManager.playElimination();
-            this.uiManager.showEliminationToast(hitZombie.callsign);
-            this.lootManager.spawnPickup(LootType.AMMO, hitZombie.position.x, hitZombie.position.z);
-          }
-          continue;
         }
 
         const hitBot = this.botManager.getBotByColliderHandle(hit.collider.handle);

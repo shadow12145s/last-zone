@@ -38,6 +38,9 @@ export class ZombieController {
     this._root = new THREE.Group();
     this._root.name = `Zombie_${this.callsign}`;
     this._parts = {};
+    this._hitMats = [];
+    this._hitFlashTimer = 0;
+    this._capsuleCenterToFeet = CAPSULE_CENTER_TO_FEET * this.spec.scale;
     this._desiredDelta = { x: 0, y: 0, z: 0 };
     this._nextPos = { x: 0, y: 0, z: 0 };
   }
@@ -45,12 +48,13 @@ export class ZombieController {
   spawn(x, z) {
     const gy = getTerrainHeight(x, z);
     const feetY = gy + 0.4;
+    const sc = this.spec.scale;
     const handle = this.physicsManager.createKinematicPlayer(
       x,
-      feetY + CAPSULE_CENTER_TO_FEET,
+      feetY + this._capsuleCenterToFeet,
       z,
-      CAPSULE_RADIUS,
-      CAPSULE_HALF_HEIGHT
+      CAPSULE_RADIUS * sc,
+      CAPSULE_HALF_HEIGHT * sc
     );
     this._body = handle.body;
     this._collider = handle.collider;
@@ -107,6 +111,7 @@ export class ZombieController {
 
     this._root.scale.setScalar(s.scale);
     this._parts = { armL, armR, legL, legR };
+    this._hitMats = [matSkin, matShirt];
     this._root.position.copy(this.position);
   }
 
@@ -114,12 +119,26 @@ export class ZombieController {
     return this._collider ? this._collider.handle : null;
   }
 
+  _removePhysics() {
+    if (this._controller) {
+      this.physicsManager.removeCharacterController(this._controller);
+      this._controller = null;
+    }
+    if (this._body) {
+      this.physicsManager.removeRigidBody(this._body);
+      this._body = null;
+    }
+    this._collider = null;
+  }
+
   takeDamage(amount) {
     if (!this.alive) return { hit: false, eliminated: false };
     this.health = Math.max(0, this.health - amount);
+    this._hitFlashTimer = 0.14;
     if (this.health <= 0) {
       this.alive = false;
       this._root.visible = false;
+      this._removePhysics();
       return { hit: true, eliminated: true };
     }
     return { hit: true, eliminated: false };
@@ -182,13 +201,23 @@ export class ZombieController {
     this._nextPos.y = cur.y + resolved.y;
     this._nextPos.z = cur.z + resolved.z;
     this._body.setNextKinematicTranslation(this._nextPos);
-    this.position.set(this._nextPos.x, this._nextPos.y - CAPSULE_CENTER_TO_FEET, this._nextPos.z);
+    this.position.set(this._nextPos.x, this._nextPos.y - this._capsuleCenterToFeet, this._nextPos.z);
   }
 
   updateVisuals(dt) {
     if (!this.alive) return;
     this._root.position.copy(this.position);
     this._root.rotation.y = this.yaw;
+
+    if (this._hitFlashTimer > 0) {
+      this._hitFlashTimer = Math.max(0, this._hitFlashTimer - dt);
+      const flashing = this._hitFlashTimer > 0;
+      for (let i = 0; i < this._hitMats.length; i += 1) {
+        const mat = this._hitMats[i];
+        mat.emissive.setHex(flashing ? 0xff4444 : 0x000000);
+        mat.emissiveIntensity = flashing ? 0.65 : 0;
+      }
+    }
 
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     if (speed > 0.3 && this._parts.legL) {
@@ -202,13 +231,9 @@ export class ZombieController {
   }
 
   dispose() {
-    if (this._controller) {
-      this.physicsManager.removeCharacterController(this._controller);
-      this._controller = null;
-    }
-    this._body = null;
-    this._collider = null;
+    this._removePhysics();
     this._parts = {};
+    this._hitMats = [];
     if (this._root && this._root.parent) {
       this._root.parent.remove(this._root);
     }

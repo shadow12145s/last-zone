@@ -145,6 +145,12 @@ export class PhysicsManager {
     }
   }
 
+  removeRigidBody(body) {
+    if (body && this.world && this.world.bodies.contains(body.handle)) {
+      this.world.removeRigidBody(body);
+    }
+  }
+
   castRay(ox, oy, oz, dx, dy, dz, maxDistance, excludeCollider = undefined) {
     if (!this.world || !this._scratchRay) return null;
 

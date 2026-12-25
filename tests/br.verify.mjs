@@ -170,8 +170,22 @@ async function run() {
     physicsManager.world.step();
   }
   const z0 = zombieManager.zombies[0];
+  const z0Handle = z0.colliderHandle;
+  assert.ok(z0Handle !== null, 'Zombie should have a Rapier collider handle');
+  assert.equal(zombieManager.getZombieByColliderHandle(z0Handle), z0, 'Collider handle should resolve to zombie');
+  // Raycast directly at zombie chest must hit its collider
+  const zRay = physicsManager.castRay(z0.position.x - 5, z0.position.y + 1.0, z0.position.z, 1, 0, 0, 10, player.collider);
+  assert.ok(zRay && zRay.collider.handle === z0Handle, 'Raycast should hit living zombie collider');
+  const zHit = z0.takeDamage(20);
+  assert.equal(zHit.hit, true);
+  assert.equal(zHit.eliminated, false);
+  assert.ok(z0._hitFlashTimer > 0, 'Zombie should trigger hit flash feedback on damage');
   const zKill = z0.takeDamage(500);
   assert.equal(zKill.eliminated, true);
+  assert.equal(z0.colliderHandle, null, 'Dead zombie should remove its physics collider');
+  physicsManager.world.step();
+  const zRayAfterDeath = physicsManager.castRay(z0.position.x - 5, z0.position.y + 1.0, z0.position.z, 1, 0, 0, 10, player.collider);
+  assert.ok(!zRayAfterDeath || zRayAfterDeath.collider.handle !== z0Handle, 'Raycast must pass through dead zombie position');
 
   console.log('6. Verifying full cleanup and zero leaks...');
   zombieManager.dispose();
