@@ -13,6 +13,12 @@
     <div id="app">
       <canvas id="game-canvas" aria-label="LAST ZONE 3D Viewport"></canvas>
 
+      <!-- Portrait Orientation Hint (Auto-hidden in Landscape) -->
+      <div id="rotate-banner" class="rotate-banner">
+        <span>ROTATE TO LANDSCAPE (HORIZONTAL) FOR FULL 16:9 VIEW</span>
+        <button id="btn-rotate-lock" class="rotate-btn" type="button">LANDSCAPE / OK</button>
+      </div>
+
       <!-- Loading Overlay -->
       <div id="screen-loading" class="overlay-screen active">
         <div class="panel panel-compact">

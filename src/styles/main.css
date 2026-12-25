@@ -39,6 +39,43 @@ body,
   touch-action: none;
 }
 
+/* Portrait Landscape Suggestion Banner */
+.rotate-banner {
+  display: none;
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: rgba(11, 16, 23, 0.92);
+  border: 1px solid #f59e0b;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fde68a;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.rotate-btn {
+  background: #f59e0b;
+  border: none;
+  border-radius: 999px;
+  padding: 3px 9px;
+  color: #111827;
+  font-size: 9px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+@media (orientation: portrait) and (max-width: 760px) {
+  .rotate-banner:not(.dismissed) {
+    display: flex;
+  }
+}
+
 .hidden {
   display: none !important;
 }
@@ -2230,4 +2267,42 @@ body,
   .fn-wait-sec { font-size: 16px; }
   .ros-combat-dock { width: 175px; bottom: 8px; }
   .fn-slot-tile { width: 56px; height: 44px; padding: 3px; }
+}
+
+/* Horizontal Landscape Mobile Screens (e.g. 640x360 to 900x430) */
+@media (max-height: 520px) {
+  .ns-topbar,
+  .ros-lobby-topbar {
+    top: 6px;
+  }
+  .ns-logo-title { font-size: 18px; }
+  .ns-crate-card { padding: 7px 10px; }
+  .ns-crate-text strong { font-size: 13px; }
+  .ns-map-sky { padding: 8px 8px 5px; }
+  .ns-survive-btn { padding: 9px 12px; font-size: 15px; }
+  .ns-bottom-center { bottom: 10px; }
+  .ns-nav-item { padding: 7px 10px; font-size: 10px; }
+
+  .br-modes-frame { padding: 12px 14px; }
+  .br-modes-header { margin-bottom: 10px; }
+  .br-poster-card { height: 185px; }
+  .br-card-title { font-size: 14px; }
+
+  .ros-slots-drawer { max-height: 145px; top: 68px; width: 225px; }
+  .ros-rail-btn { padding: 6px 3px; font-size: 9px; }
+  .ros-silver-btn, .ros-gold-start-btn { padding: 7px 14px; font-size: 13px; }
+
+  .eft-radar-panel { top: 64px; height: 150px; width: 220px; }
+  .eft-tasks-panel { display: none; }
+  .eft-mm-title-center { top: 54px; font-size: 14px; }
+
+  .minimap-frame.fn-minimap-box { width: 86px; height: 86px; }
+  .fn-stats-strip { width: 86px; font-size: 9px; }
+  .ros-combat-dock { width: min(290px, 44vw); bottom: 6px; }
+  .fn-slot-tile { height: 46px; width: 58px; }
+  .joystick-base { width: 86px; height: 86px; bottom: 12px; }
+  .joystick-knob { width: 38px; height: 38px; }
+  .touch-btn-fire { width: 62px; height: 62px; }
+  .touch-btn-sm { width: 42px; height: 42px; }
+  .touch-btn-xs { width: 38px; height: 38px; }
 }

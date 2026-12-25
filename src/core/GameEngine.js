@@ -557,6 +557,7 @@ export class GameEngine {
     this.uiManager.setLobbyFeedback('');
 
     if (this.activeMode === 'OFFLINE_SOLO' || this.activeMode === 'TRAINING_GROUND') {
+      this._tryLockLandscape();
       this.isOnlineMatch = false;
       this._offlineReady = true;
       this._refreshLobbyVisuals();
@@ -1109,6 +1110,13 @@ export class GameEngine {
     }
   }
 
+  _tryLockLandscape() {
+    if (typeof window === 'undefined') return;
+    if (this.quality.isTouchDevice && window.screen?.orientation?.lock) {
+      window.screen.orientation.lock('landscape').catch(() => {});
+    }
+  }
+
   _handleBotFire(bot, target) {
     if (!bot.weapon || !target || !target.alive) return;
     const def = WeaponDefs[bot.weapon.id];
@@ -1122,14 +1130,16 @@ export class GameEngine {
     const originY = bot.position.y + 1.42;
     const originZ = bot.position.z;
 
+    const vsHuman = target === this.playerController;
     const tx = target.position.x - originX;
-    const ty = target.position.y + 1.15 - originY;
+    const ty = target.position.y + (vsHuman ? 0.88 : 1.05) - originY;
     const tz = target.position.z - originZ;
     const len = Math.max(0.1, Math.hypot(tx, ty, tz));
 
-    const aiSpread = 0.065;
+    // Fair human spread vs player so bots aim torso/chest rather than laser-headshots
+    const aiSpread = vsHuman ? 0.145 : 0.095;
     const dx = tx / len + (Math.random() - 0.5) * aiSpread;
-    const dy = ty / len + (Math.random() - 0.5) * aiSpread * 0.6;
+    const dy = ty / len + (Math.random() - 0.5) * aiSpread * 0.7;
     const dz = tz / len + (Math.random() - 0.5) * aiSpread;
     const dLen = Math.hypot(dx, dy, dz);
 
@@ -1154,7 +1164,7 @@ export class GameEngine {
       this.effectsManager.spawnTracer(this._botFireStart, this._botFireEnd);
 
       if (hit.collider.handle === this.playerController.colliderHandle) {
-        const res = this.playerController.takeDamage(def.damage * 0.65);
+        const res = this.playerController.takeDamage(def.damage * 0.36);
         this.effectsManager.spawnImpact(this._botFireEnd, 0xef4444, 4);
         this.uiManager.triggerDamageFlash();
         if (res.shieldBroken) this.audioManager.playShieldBreak();

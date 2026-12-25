@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Manages the WebGLRenderer lifecycle, adaptive pixel ratio, shadows,
- * viewport resizing, and context loss reporting.
+ * Manages the WebGLRenderer lifecycle, high-DPI crisp resolution scaling,
+ * soft shadows, ResizeObserver + orientation updates, and context loss reporting.
  */
 export class RendererManager {
   constructor(canvas, quality) {
@@ -11,18 +11,16 @@ export class RendererManager {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !quality.isMobile,
+      antialias: true,
       powerPreference: 'high-performance',
       stencil: false,
     });
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = quality.shadowsEnabled;
-    this.renderer.shadowMap.type = quality.isMobile
-      ? THREE.PCFShadowMap
-      : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this._onContextLost = (event) => {
       event.preventDefault();
@@ -32,12 +30,21 @@ export class RendererManager {
 
     this._boundResize = () => this.resize();
     window.addEventListener('resize', this._boundResize);
+    window.addEventListener('orientationchange', this._boundResize);
+
+    this._resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this._resizeObserver = new ResizeObserver(this._boundResize);
+      this._resizeObserver.observe(this.canvas.parentElement);
+    }
+
     this.resize();
   }
 
   resize() {
-    const width = Math.max(1, window.innerWidth);
-    const height = Math.max(1, window.innerHeight);
+    const parent = this.canvas.parentElement;
+    const width = Math.max(1, parent?.clientWidth || window.innerWidth);
+    const height = Math.max(1, parent?.clientHeight || window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
 
     this.renderer.setPixelRatio(dpr);
@@ -56,6 +63,9 @@ export class RendererManager {
 
   dispose() {
     window.removeEventListener('resize', this._boundResize);
+    window.removeEventListener('orientationchange', this._boundResize);
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = null;
     this.canvas.removeEventListener('webglcontextlost', this._onContextLost, false);
     this.renderer.dispose();
   }

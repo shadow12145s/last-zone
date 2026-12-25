@@ -26,6 +26,8 @@ export class UIManager {
 
     this.elements = {
       canvas: document.getElementById('game-canvas'),
+      rotateBanner: document.getElementById('rotate-banner'),
+      btnRotateLock: document.getElementById('btn-rotate-lock'),
       loadingScreen: document.getElementById('screen-loading'),
       loadingBar: document.getElementById('loading-bar'),
       loadingStatus: document.getElementById('loading-status'),
@@ -229,6 +231,12 @@ export class UIManager {
     };
 
     this.elements.btnPlay?.addEventListener('click', clickWrap(handlers.onOpenPlayMenu));
+    this.elements.btnRotateLock?.addEventListener('click', () => {
+      handlers.onUiClick?.();
+      document.documentElement.requestFullscreen?.().catch(() => {});
+      window.screen?.orientation?.lock?.('landscape').catch(() => {});
+      this.elements.rotateBanner?.classList.add('dismissed');
+    });
     this.elements.btnGameModes?.addEventListener('click', clickWrap(handlers.onOpenModeSelection));
     this.elements.btnModesBack?.addEventListener('click', clickWrap(handlers.onBackToMenu));
     this.elements.btnModesLaunch?.addEventListener('click', clickWrap(() => handlers.onLaunchSelectedMode?.(this.selectedMode)));

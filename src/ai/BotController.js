@@ -307,7 +307,7 @@ export class BotController {
       } else if (this.weapon && this.weapon.mag > 0 && this.reloadTimer <= 0 && this.fireCooldown <= 0) {
         const def = WeaponDefs[this.weapon.id];
         this.weapon.mag -= 1;
-        this.fireCooldown = (1 / def.fireRate) * (1.25 + Math.random() * 0.5);
+        this.fireCooldown = (1 / def.fireRate) * (1.75 + Math.random() * 0.85);
         onFireWeapon(this, this._targetEnemy);
       }
     } else {

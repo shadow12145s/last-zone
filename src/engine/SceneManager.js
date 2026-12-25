@@ -25,24 +25,24 @@ export class SceneManager {
   }
 
   _setupLighting() {
-    const hemiLight = new THREE.HemisphereLight(0xc8e4ff, 0x4b5e42, 0.85);
+    const hemiLight = new THREE.HemisphereLight(0xdaf0ff, 0x4b6344, 0.95);
     hemiLight.position.set(0, 120, 0);
     this.scene.add(hemiLight);
 
-    const sun = new THREE.DirectionalLight(0xfff1d4, 1.9);
+    const sun = new THREE.DirectionalLight(0xfff4dd, 2.15);
     sun.position.copy(this._sunOffset);
     sun.castShadow = this.quality.shadowsEnabled;
     sun.shadow.mapSize.set(this.quality.shadowMapSize, this.quality.shadowMapSize);
     sun.shadow.camera.near = 10;
     sun.shadow.camera.far = 260;
 
-    const frustum = 68;
+    const frustum = 58;
     sun.shadow.camera.left = -frustum;
     sun.shadow.camera.right = frustum;
     sun.shadow.camera.top = frustum;
     sun.shadow.camera.bottom = -frustum;
-    sun.shadow.bias = -0.0006;
-    sun.shadow.normalBias = 0.035;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.03;
 
     this.scene.add(this._sunTarget);
     sun.target = this._sunTarget;
@@ -57,9 +57,9 @@ export class SceneManager {
       depthWrite: false,
       fog: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x2d6aa6) },
-        horizonColor: { value: new THREE.Color(0xa9d2eb) },
-        bottomColor: { value: new THREE.Color(0x3b6c8c) },
+        topColor: { value: new THREE.Color(0x1b5ca3) },
+        horizonColor: { value: new THREE.Color(0xb6ddf2) },
+        bottomColor: { value: new THREE.Color(0x2b6285) },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -105,7 +105,7 @@ export class SceneManager {
   updateSunTarget(x, z) {
     if (!this._sunLight || !this.quality.shadowsEnabled) return;
 
-    const texelWorldSize = 136 / this.quality.shadowMapSize;
+    const texelWorldSize = 116 / this.quality.shadowMapSize;
     const snappedX = Math.round(x / texelWorldSize) * texelWorldSize;
     const snappedZ = Math.round(z / texelWorldSize) * texelWorldSize;
 
