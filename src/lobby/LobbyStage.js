@@ -8,12 +8,12 @@ function createLabelSprite(text, isReady = false, isLocal = false) {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, 256, 64);
-    ctx.fillStyle = isLocal ? 'rgba(245, 158, 11, 0.9)' : 'rgba(11, 16, 23, 0.85)';
+    ctx.fillStyle = isLocal ? 'rgba(16, 185, 129, 0.92)' : 'rgba(11, 16, 23, 0.85)';
     ctx.fillRect(10, 10, 236, 44);
-    ctx.strokeStyle = isReady ? '#22c55e' : '#38bdf8';
+    ctx.strokeStyle = isReady ? '#34d399' : '#38bdf8';
     ctx.lineWidth = 3;
     ctx.strokeRect(10, 10, 236, 44);
-    ctx.fillStyle = isLocal ? '#111827' : '#f3f6fa';
+    ctx.fillStyle = isLocal ? '#052e16' : '#f3f6fa';
     ctx.font = 'bold 20px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -23,7 +23,7 @@ function createLabelSprite(text, isReady = false, isLocal = false) {
   tex.needsUpdate = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.9, 0.48, 1);
+  sprite.scale.set(1.55, 0.39, 1);
   return sprite;
 }
 
@@ -43,9 +43,9 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
   });
   const matAccent = new THREE.MeshStandardMaterial({
     color: skin.accentColor,
-    roughness: 0.45,
+    roughness: 0.42,
     emissive: skin.accentColor,
-    emissiveIntensity: 0.22,
+    emissiveIntensity: 0.28,
     flatShading: true,
   });
   const matHelmet = new THREE.MeshStandardMaterial({
@@ -64,9 +64,13 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
   torso.castShadow = true;
   root.add(torso);
 
-  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.42, 0.36), matArmor);
+  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.37), matArmor);
   vest.position.y = 1.15;
   root.add(vest);
+
+  const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.1), matHelmet);
+  pouch.position.set(0, 0.94, 0.2);
+  root.add(pouch);
 
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), matSkin);
   head.position.y = 1.63;
@@ -78,7 +82,7 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
   root.add(helmet);
 
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.08, 0.08), matAccent);
-  visor.position.set(0, 1.66, -0.15);
+  visor.position.set(0, 1.66, 0.16);
   root.add(visor);
 
   const armGeo = new THREE.BoxGeometry(0.16, 0.56, 0.16);
@@ -91,29 +95,46 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true) {
   armR.position.set(0.4, 1.12, 0);
   armR.rotation.z = -0.08;
   if (hasWeapon) {
-    armR.rotation.x = -0.85;
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.62), matArmor);
-    gun.position.set(0, -0.24, -0.24);
+    armR.rotation.x = -0.78;
+    armR.rotation.y = -0.35;
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 0.72), matArmor);
+    gun.position.set(-0.08, -0.22, 0.24);
     armR.add(gun);
   }
   root.add(armR);
 
   const legGeo = new THREE.BoxGeometry(0.2, 0.64, 0.22);
   const legL = new THREE.Mesh(legGeo, matArmor);
-  legL.position.set(-0.14, 0.44, 0);
+  legL.position.set(-0.15, 0.44, 0.03);
+  legL.rotation.y = 0.08;
   root.add(legL);
 
   const legR = new THREE.Mesh(legGeo, matArmor);
-  legR.position.set(0.14, 0.44, 0);
+  legR.position.set(0.15, 0.44, -0.03);
+  legR.rotation.y = -0.08;
   root.add(legR);
 
   return { root, armL, armR, torso, head };
 }
 
+function buildReconDrone(accentMat, hullMat) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.26, 1.25), hullMat);
+  g.add(body);
+
+  const rotorGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.06, 10);
+  const r1 = new THREE.Mesh(rotorGeo, accentMat);
+  r1.position.set(-0.85, 0.08, 0);
+  const r2 = new THREE.Mesh(rotorGeo, accentMat);
+  r2.position.set(0.85, 0.08, 0);
+  g.add(r1, r2);
+  return g;
+}
+
 /**
  * Full 3D character showcase stage positioned at the Veyron Island coastal helipad
  * for MAIN_MENU, PLAY_MENU, MODE_SELECTION, LOBBY, and MATCHMAKING.
- * Zero physics/combat/AI bots exist here.
+ * Features dramatic amber + cyan rim lights, hovering recon drones, and futuristic dome backdrop.
  */
 export class LobbyStage {
   constructor(sceneManager) {
@@ -123,8 +144,9 @@ export class LobbyStage {
     this._stageCenter = new THREE.Vector3(14, 7.6, 12);
     this._beaconRing = null;
     this._beaconLight = null;
+    this._drones = [];
     this._slotAvatars = [];
-    this._userPreviewYaw = 0.28;
+    this._userPreviewYaw = -0.14;
     this._elapsed = 0;
   }
 
@@ -136,54 +158,84 @@ export class LobbyStage {
     const cy = this._stageCenter.y;
     const cz = this._stageCenter.z;
 
-    // Helipad staging deck
     const padMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, flatShading: true });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.35,
-      roughness: 0.4,
+    const cyanGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x2ee6a6,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
     });
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, flatShading: true });
+    const blueShieldMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.38,
+      flatShading: true,
+    });
+    const structureMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88, flatShading: true });
 
-    const platform = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.8, 0.5, 16), padMat);
+    // Concrete helipad staging deck
+    const platform = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.2, 0.5, 18), padMat);
     platform.position.set(cx, cy, cz);
     platform.receiveShadow = true;
     this._root.add(platform);
 
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.08, 8, 36), trimMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(8.0, 0.07, 8, 40), cyanGlowMat);
     ring.rotation.x = Math.PI * 0.5;
     ring.position.set(cx, cy + 0.27, cz);
     this._root.add(ring);
     this._beaconRing = ring;
 
-    // Tactical backdrop crates + radar pylon
-    const crate1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.1), crateMat);
-    crate1.position.set(cx - 4.6, cy + 0.8, cz - 3.6);
-    crate1.rotation.y = 0.4;
-    crate1.castShadow = true;
-    this._root.add(crate1);
+    // Futuristic skyline backdrop: outpost block, mech crane tower, and energy dome
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 4.2, 2.2), structureMat);
+    wall.position.set(cx - 2.5, cy + 2.1, cz - 10.5);
+    wall.castShadow = true;
+    this._root.add(wall);
 
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.4, 0.4), padMat);
-    pylon.position.set(cx + 4.9, cy + 2.45, cz - 3.4);
-    pylon.castShadow = true;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(4.8, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), structureMat);
+    dome.position.set(cx + 8.5, cy + 1.2, cz - 12.5);
+    this._root.add(dome);
+
+    const domeShield = new THREE.Mesh(new THREE.TorusGeometry(4.9, 0.11, 8, 32), blueShieldMat);
+    domeShield.position.set(cx + 8.5, cy + 2.4, cz - 12.5);
+    domeShield.rotation.y = -0.35;
+    this._root.add(domeShield);
+
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.6, 8.5, 0.6), padMat);
+    pylon.position.set(cx - 8.2, cy + 4.2, cz - 11.2);
     this._root.add(pylon);
 
-    const beaconTop = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), trimMat);
-    beaconTop.position.set(cx + 4.9, cy + 4.75, cz - 3.4);
-    this._root.add(beaconTop);
+    const pylonArm = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.45, 0.45), padMat);
+    pylonArm.position.set(cx - 6.8, cy + 7.6, cz - 11.2);
+    this._root.add(pylonArm);
 
-    const stageLight = new THREE.PointLight(0xffb84d, 4.5, 18, 1.6);
-    stageLight.position.set(cx + 1.5, cy + 4.2, cz + 3.2);
-    this._root.add(stageLight);
-    this._beaconLight = stageLight;
+    // 2 Animated recon drones hovering in sky backdrop
+    const drone1 = buildReconDrone(blueShieldMat, padMat);
+    drone1.position.set(cx - 4.2, cy + 5.6, cz - 6.2);
+    const drone2 = buildReconDrone(blueShieldMat, padMat);
+    drone2.position.set(cx + 4.8, cy + 6.4, cz - 8.4);
+    drone2.scale.setScalar(0.75);
+    this._root.add(drone1, drone2);
+    this._drones = [
+      { mesh: drone1, baseX: cx - 4.2, baseY: cy + 5.6, baseZ: cz - 6.2, speed: 0.7, amp: 0.9 },
+      { mesh: drone2, baseX: cx + 4.8, baseY: cy + 6.4, baseZ: cz - 8.4, speed: 0.5, amp: 1.2 },
+    ];
+
+    // Sunset warm key light + cool cyan rim light for AAA contrast
+    const warmKey = new THREE.PointLight(0xff9b54, 6.2, 22, 1.5);
+    warmKey.position.set(cx - 3.2, cy + 3.6, cz + 4.2);
+    const cyanRim = new THREE.PointLight(0x38bdf8, 5.4, 20, 1.5);
+    cyanRim.position.set(cx + 4.2, cy + 3.2, cz - 2.6);
+    this._root.add(warmKey, cyanRim);
+    this._beaconLight = warmKey;
 
     this.sceneManager.addWorldObject(this._root);
   }
 
   /**
    * Renders up to 8 real connected slots cleanly on stage.
-   * Empty slots show subtle empty floor markers (never fake players).
+   * Hero slot stands front-center; real teammates flank gracefully behind.
    */
   setRoster(slots = [], localPlayerId = null) {
     for (const item of this._slotAvatars) {
@@ -196,14 +248,14 @@ export class LobbyStage {
     const cz = this._stageCenter.z;
 
     const slotOffsets = [
-      [0, 0.4, 1.0],
-      [-2.1, -0.8, 0.92],
-      [2.1, -0.8, 0.92],
-      [-3.9, -1.9, 0.88],
-      [3.9, -1.9, 0.88],
-      [-1.3, -2.5, 0.86],
-      [1.3, -2.5, 0.86],
-      [0, -3.2, 0.84],
+      [0, 1.2, 1.06],
+      [-2.1, -0.3, 0.94],
+      [2.1, -0.3, 0.94],
+      [-3.9, -1.6, 0.88],
+      [3.9, -1.6, 0.88],
+      [-1.4, -2.3, 0.85],
+      [1.4, -2.3, 0.85],
+      [0, -3.1, 0.82],
     ];
 
     for (let i = 0; i < Math.min(8, slots.length); i += 1) {
@@ -221,11 +273,10 @@ export class LobbyStage {
       const isLocal = slot.playerId === localPlayerId;
       const badgeText = `${slot.username || 'PLAYER'}${slot.ready ? ' [RDY]' : ''}`;
       const label = createLabelSprite(badgeText, Boolean(slot.ready), isLocal);
-      label.position.set(0, 2.25, 0);
+      label.position.set(0, 2.22, 0);
       holder.add(label);
 
-      // Pedestal status ring
-      const padColor = slot.ready ? 0x22c55e : isLocal ? 0xf59e0b : 0x38bdf8;
+      const padColor = slot.ready ? 0x10b981 : isLocal ? 0x2ee6a6 : 0x38bdf8;
       const padRing = new THREE.Mesh(
         new THREE.RingGeometry(0.45, 0.56, 20),
         new THREE.MeshBasicMaterial({ color: padColor, side: THREE.DoubleSide })
@@ -252,20 +303,30 @@ export class LobbyStage {
     this._elapsed += dt;
 
     if (this._beaconRing) {
-      this._beaconRing.rotation.z = this._elapsed * 0.25;
+      this._beaconRing.rotation.z = this._elapsed * 0.22;
     }
     if (this._beaconLight) {
-      this._beaconLight.intensity = 4.0 + Math.sin(this._elapsed * 2.5) * 0.6;
+      this._beaconLight.intensity = 5.8 + Math.sin(this._elapsed * 2.2) * 0.5;
+    }
+
+    for (let i = 0; i < this._drones.length; i += 1) {
+      const d = this._drones[i];
+      d.mesh.position.set(
+        d.baseX + Math.sin(this._elapsed * d.speed + i) * d.amp,
+        d.baseY + Math.cos(this._elapsed * 1.6 + i) * 0.22,
+        d.baseZ
+      );
+      d.mesh.rotation.y = Math.sin(this._elapsed * 0.4 + i) * 0.25;
     }
 
     for (const av of this._slotAvatars) {
-      const breath = Math.sin(this._elapsed * 2.2 + av.phaseOffset) * 0.025;
+      const breath = Math.sin(this._elapsed * 2.2 + av.phaseOffset) * 0.022;
       av.soldier.torso.position.y = 1.12 + breath;
       av.soldier.head.position.y = 1.63 + breath * 1.1;
       if (av.isHero) {
-        av.group.rotation.y = this._userPreviewYaw + Math.sin(this._elapsed * 0.6) * 0.12;
+        av.group.rotation.y = this._userPreviewYaw + Math.sin(this._elapsed * 0.55) * 0.08;
       } else {
-        av.group.rotation.y = Math.sin(this._elapsed * 0.5 + av.phaseOffset) * 0.15;
+        av.group.rotation.y = Math.sin(this._elapsed * 0.45 + av.phaseOffset) * 0.12;
       }
     }
 
@@ -273,15 +334,16 @@ export class LobbyStage {
       const cx = this._stageCenter.x;
       const cy = this._stageCenter.y;
       const cz = this._stageCenter.z;
-      const camBobX = Math.sin(this._elapsed * 0.35) * 0.45;
-      const camBobY = Math.cos(this._elapsed * 0.45) * 0.14;
-      camera.position.set(cx + camBobX, cy + 2.35 + camBobY, cz + 6.4);
-      camera.lookAt(cx, cy + 1.45, cz - 0.6);
+      const camBobX = Math.sin(this._elapsed * 0.32) * 0.28;
+      const camBobY = Math.cos(this._elapsed * 0.42) * 0.08;
+      camera.position.set(cx + camBobX, cy + 1.85 + camBobY, cz + 4.95);
+      camera.lookAt(cx, cy + 1.25, cz - 0.8);
     }
   }
 
   dispose() {
     this._slotAvatars = [];
+    this._drones = [];
     this._beaconRing = null;
     this._beaconLight = null;
     if (this._root && this._root.parent) {

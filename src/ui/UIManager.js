@@ -31,6 +31,8 @@ export class UIManager {
 
       menuScreen: document.getElementById('screen-menu'),
       menuUsername: document.getElementById('menu-username'),
+      menuSquadLeader: document.getElementById('menu-squad-leader'),
+      menuNetModeTag: document.getElementById('menu-net-mode-tag'),
       menuPlayerId: document.getElementById('menu-player-id'),
       menuLevel: document.getElementById('menu-level'),
       menuXpBar: document.getElementById('menu-xp-bar'),
@@ -304,16 +306,21 @@ export class UIManager {
 
   setConnectionPill(connected, label = null) {
     const el = this.elements.netStatusPill;
-    if (!el) return;
-    el.classList.toggle('online', Boolean(connected));
-    el.classList.toggle('offline', !connected);
-    el.textContent = label || (connected ? 'ONLINE' : 'OFFLINE');
+    if (el) {
+      el.classList.toggle('online', Boolean(connected));
+      el.classList.toggle('offline', !connected);
+      el.textContent = label || (connected ? 'ONLINE' : 'OFFLINE');
+    }
+    if (this.elements.menuNetModeTag) {
+      this.elements.menuNetModeTag.textContent = connected ? 'ONLINE' : 'LOCAL';
+    }
   }
 
   syncProfileHeader() {
     if (!this.profileStore) return;
     const d = this.profileStore.data;
     if (this.elements.menuUsername) this.elements.menuUsername.textContent = d.username;
+    if (this.elements.menuSquadLeader) this.elements.menuSquadLeader.textContent = d.username;
     if (this.elements.menuPlayerId) this.elements.menuPlayerId.textContent = `ID: ${d.playerId}`;
     if (this.elements.menuLevel) this.elements.menuLevel.textContent = String(d.level);
     if (this.elements.menuCredits) this.elements.menuCredits.textContent = String(d.credits);

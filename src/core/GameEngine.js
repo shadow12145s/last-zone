@@ -140,7 +140,7 @@ export class GameEngine {
         this._syncMusicForState(this.stateManager.state);
         this.audioManager.playUiClick();
       },
-      onOpenPlayMenu: () => this._openModeScreen(GameState.PLAY_MENU),
+      onOpenPlayMenu: () => this.launchMode(this.uiManager.selectedMode),
       onOpenModeSelection: () => this._openModeScreen(GameState.MODE_SELECTION),
       onBackToMenu: () => this.returnToMainMenu(),
       onResetMenuView: () => {

@@ -25,49 +25,89 @@
         </div>
       </div>
 
-      <!-- Main Menu Overlay (3D Character Stage Visible Behind) -->
+      <!-- Main Menu Overlay (PUBG New State Inspired Tactical Hub) -->
       <div id="screen-menu" class="stage-overlay">
-        <header class="stage-topbar">
-          <div class="brand-lockup">
-            <span class="brand-kicker">V1.0.0 // VEYRON ISLAND</span>
-            <h1 class="logo-wordmark">LAST ZONE</h1>
+        <!-- Top-Left Brand + Operator Profile + Currencies -->
+        <header class="ns-topbar">
+          <div class="ns-brand-wrap">
+            <div class="ns-brand-row">
+              <span class="ns-tag-box">LAST ZONE</span>
+              <div class="ns-title-col">
+                <h1 class="ns-logo-title">VEYRON <span>STATE</span></h1>
+                <button id="btn-profile-edit" class="ns-callsign-btn" type="button" title="Edit Callsign">
+                  <span id="menu-username">RAIDER-101</span> &bull; LVL <strong id="menu-level">1</strong>
+                  <span class="ns-xp-bar"><span id="menu-xp-bar" class="xp-mini-fill"></span></span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div class="profile-cluster">
-            <button id="btn-profile-edit" class="profile-chip" type="button" title="Edit Callsign">
-              <span class="profile-name" id="menu-username">RAIDER-101</span>
-              <span class="profile-id" id="menu-player-id">ID: LZ-0000</span>
-            </button>
-            <div class="stat-pill">
-              <span class="stat-k">LVL</span>
-              <strong id="menu-level">1</strong>
-              <div class="xp-mini-track"><div id="menu-xp-bar" class="xp-mini-fill"></div></div>
-            </div>
+          <!-- Top-Right Utility Action Strip -->
+          <div class="ns-top-actions">
             <div class="stat-pill credits-pill">
               <span class="stat-k">CR</span>
               <strong id="menu-credits">300</strong>
             </div>
+            <button id="btn-news" class="ns-top-btn" type="button">MAIL</button>
+            <button id="btn-settings" class="ns-top-btn" type="button">SETTING</button>
+            <button id="btn-menu-exit" class="ns-top-btn" type="button" title="Reset Camera View">RESET</button>
             <div id="net-status-pill" class="net-pill offline">OFFLINE</div>
           </div>
         </header>
 
-        <nav class="menu-rail" aria-label="Main Menu Navigation">
-          <button id="btn-play" class="btn btn-primary btn-hero" type="button">PLAY</button>
-          <button id="btn-game-modes" class="btn btn-secondary" type="button">GAME MODES</button>
-          <button id="btn-character" class="btn btn-secondary" type="button">CHARACTER</button>
-          <button id="btn-inventory" class="btn btn-secondary" type="button">INVENTORY</button>
-          <button id="btn-shop" class="btn btn-secondary" type="button">SHOP</button>
-          <button id="btn-events" class="btn btn-secondary" type="button">EVENTS</button>
-          <button id="btn-news" class="btn btn-secondary" type="button">NEWS</button>
-          <button id="btn-settings" class="btn btn-secondary" type="button">SETTINGS</button>
-          <button id="btn-menu-exit" class="btn btn-ghost" type="button">EXIT / RESET</button>
+        <!-- Mid-Left Squad Roster List (Real Players Only) -->
+        <aside id="menu-squad-list" class="ns-squad-list" aria-label="Squad Members">
+          <div class="ns-squad-row">
+            <span class="ns-slot-num s1">1</span>
+            <span id="menu-squad-leader" class="ns-slot-name">RAIDER-101</span>
+          </div>
+        </aside>
+
+        <!-- Bottom-Left Supply Crate Card + Ticker -->
+        <div class="ns-bottom-left">
+          <button id="btn-shop" class="ns-crate-card" type="button">
+            <div class="ns-crate-text">
+              <span class="ns-crate-kicker">SUPPLY ARMORY</span>
+              <strong>OPEN NOW</strong>
+            </div>
+            <span class="ns-crate-icon" aria-hidden="true">BOX</span>
+          </button>
+
+          <div class="ns-status-strip">
+            <span id="menu-net-mode-tag" class="ns-local-badge">LOCAL</span>
+            <span class="ns-ticker-text">Welcome to Veyron Island &bull; <span id="menu-player-id">ID: LZ-0000</span></span>
+          </div>
+        </div>
+
+        <!-- Bottom-Center Horizontal Tactical Dock -->
+        <nav class="ns-bottom-center" aria-label="Main Menu Actions">
+          <button id="btn-events" class="ns-nav-item" type="button">EVENTS</button>
+          <button id="btn-inventory" class="ns-nav-item" type="button">
+            <span class="ns-new-pill">NEW</span>
+            INVENTORY
+          </button>
+          <button id="btn-character" class="ns-nav-item" type="button">
+            CHARACTER
+            <small id="menu-selected-skin" class="ns-nav-sub">Vanguard Ops</small>
+          </button>
         </nav>
 
-        <div class="stage-drag-hint">Drag background to rotate 3D character</div>
+        <!-- Bottom-Right Map/Mode Card + Mint SURVIVE (PLAY) CTA -->
+        <div class="ns-bottom-right">
+          <button id="btn-game-modes" class="ns-map-card" type="button">
+            <div class="ns-map-sky">
+              <span class="ns-map-name">VEYRON ISLAND</span>
+              <span class="ns-map-gear">SELECT MODE &#9662;</span>
+            </div>
+            <div class="ns-map-strip">
+              <strong id="menu-selected-mode">OFFLINE SOLO</strong>
+              <span class="ns-tpp-tag">TPS / FPS</span>
+            </div>
+          </button>
 
-        <div class="menu-selected-summary">
-          <div class="summary-line">MODE: <strong id="menu-selected-mode">OFFLINE SOLO</strong></div>
-          <div class="summary-line">OPERATOR: <strong id="menu-selected-skin">Vanguard Ops</strong></div>
+          <button id="btn-play" class="ns-survive-btn" type="button">
+            SURVIVE
+          </button>
         </div>
       </div>
 
