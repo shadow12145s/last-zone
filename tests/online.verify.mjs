@@ -149,7 +149,7 @@ async function run() {
     assert.equal(p1Standing.isWinner, true);
     assert.equal(p1Standing.kills, 1);
 
-    console.log('6. Testing Public Matchmaking Queue...');
+    console.log('6. Testing Public Matchmaking Queue & Online Zombie Co-op Team...');
     const mmClient = await connectSocket(baseUrl);
     sockets.push(mmClient);
     const mmRes = await emitAck(mmClient, 'join_matchmaking', {
@@ -160,6 +160,25 @@ async function run() {
     assert.equal(mmRes.ok, true);
     assert.equal(mmRes.room.mode, 'DUO');
     assert.equal(mmRes.room.playerCount, 1);
+
+    const z1 = await connectSocket(baseUrl);
+    const z2 = await connectSocket(baseUrl);
+    sockets.push(z1, z2);
+    const zmm1 = await emitAck(z1, 'join_matchmaking', {
+      mode: 'ZOMBIE',
+      playerId: 'Z1',
+      username: 'Z-HUNTER-1',
+    });
+    const zmm2 = await emitAck(z2, 'join_matchmaking', {
+      mode: 'ZOMBIE',
+      playerId: 'Z2',
+      username: 'Z-HUNTER-2',
+    });
+    assert.equal(zmm1.ok, true);
+    assert.equal(zmm2.ok, true);
+    assert.equal(zmm1.room.roomCode, zmm2.room.roomCode);
+    assert.equal(zmm2.room.slots[0].teamId, 0);
+    assert.equal(zmm2.room.slots[1].teamId, 0);
 
     console.log('ALL ONLINE MULTIPLAYER SERVER TESTS PASSED!');
   } finally {

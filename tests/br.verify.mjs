@@ -7,6 +7,9 @@ import { SafeZoneManager } from '../src/world/SafeZoneManager.js';
 import { CombatEffectsManager } from '../src/combat/CombatEffectsManager.js';
 import { PlayerController } from '../src/player/PlayerController.js';
 import { BotManager } from '../src/ai/BotManager.js';
+import { ZombieManager } from '../src/ai/ZombieManager.js';
+import { ZoneDevices } from '../src/world/ZoneDevices.js';
+import { buildWeaponMesh } from '../src/weapons/WeaponBuilder.js';
 
 const quality = {
   isMobile: false,
@@ -143,7 +146,36 @@ async function run() {
   assert.ok(safeZone.currentRadius < 155, `SafeZone should shrink, radius=${safeZone.currentRadius}`);
   assert.equal(safeZone.isInsideZone(safeZone.currentX + 200, safeZone.currentZ), false);
 
-  console.log('5. Verifying full cleanup and zero leaks...');
+  console.log('5. Testing Zombie Horde Wave, Zone Devices & Multi-Part Weapon Meshes...');
+  for (const wId of ['AR', 'SMG', 'SHOTGUN', 'SNIPER']) {
+    const mesh = buildWeaponMesh(wId);
+    assert.ok(mesh.children.length >= 4, `${wId} should build multi-part 3D geometry`);
+  }
+
+  const zoneDevices = new ZoneDevices(sceneManager);
+  zoneDevices.init();
+  assert.equal(zoneDevices.devices.length, 3);
+  player.shield = 20;
+  const rechargeDev = zoneDevices.devices.find((d) => d.kind === 'RECHARGE');
+  const devRes = zoneDevices.activate(rechargeDev, player, safeZone, null);
+  assert.equal(devRes.kind, 'RECHARGE');
+  assert.equal(player.shield, 60);
+
+  const zombieManager = new ZombieManager(sceneManager, physicsManager);
+  const w1 = zombieManager.startNextWave(0, 0);
+  assert.equal(w1, 1);
+  assert.ok(zombieManager.getAliveCount() >= 6, 'Wave 1 should spawn >= 6 zombies');
+  for (let i = 0; i < 60; i += 1) {
+    zombieManager.fixedUpdate(1 / 60, [player]);
+    physicsManager.world.step();
+  }
+  const z0 = zombieManager.zombies[0];
+  const zKill = z0.takeDamage(500);
+  assert.equal(zKill.eliminated, true);
+
+  console.log('6. Verifying full cleanup and zero leaks...');
+  zombieManager.dispose();
+  zoneDevices.dispose();
   botManager.dispose();
   player.dispose();
   lootManager.dispose();

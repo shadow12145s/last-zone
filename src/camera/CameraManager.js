@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 
 export const CameraMode = Object.freeze({
   FPS: 'FPS',
@@ -29,6 +30,14 @@ export class CameraManager {
     this._currentTpsDistance = this.tpsDesiredDistance;
     this._currentFov = this.baseFov;
     this._recoilPitchOffset = 0;
+
+    // First-person viewmodel root (only shown in FPS active ground combat)
+    this._fpsRoot = new THREE.Group();
+    this._fpsRoot.visible = false;
+    this._fpsWeaponId = null;
+    this._fpsRecoilZ = 0;
+    this._fpsBobPhase = 0;
+    this.camera.add(this._fpsRoot);
 
     // Pre-allocated scratch vectors
     this._pivot = new THREE.Vector3();
@@ -78,6 +87,23 @@ export class CameraManager {
 
   applyRecoil(kickAmount) {
     this._recoilPitchOffset = Math.min(0.14, this._recoilPitchOffset + kickAmount);
+    this._fpsRecoilZ = Math.min(0.12, this._fpsRecoilZ + 0.065);
+  }
+
+  attachToScene(scene) {
+    if (scene && this.camera.parent !== scene) {
+      scene.add(this.camera);
+    }
+  }
+
+  _syncFpsWeapon(weaponId) {
+    if (this._fpsWeaponId === weaponId) return;
+    this._fpsWeaponId = weaponId;
+    this._fpsRoot.clear();
+    if (!weaponId) return;
+    const mesh = buildWeaponMesh(weaponId);
+    mesh.scale.setScalar(0.82);
+    this._fpsRoot.add(mesh);
   }
 
   getAimDirection(outVec) {
@@ -101,6 +127,9 @@ export class CameraManager {
     if (this._recoilPitchOffset > 0) {
       this._recoilPitchOffset = Math.max(0, this._recoilPitchOffset - dt * 0.22);
     }
+    if (this._fpsRecoilZ > 0) {
+      this._fpsRecoilZ = Math.max(0, this._fpsRecoilZ - dt * 0.45);
+    }
 
     const effectivePitch = Math.max(-1.4, Math.min(1.4, this.pitch + this._recoilPitchOffset));
 
@@ -111,8 +140,25 @@ export class CameraManager {
         playerFeetPosition.z
       );
       this.camera.rotation.set(effectivePitch, this.yaw, 0, 'YXZ');
+
+      const showVm = Boolean(options.showViewmodel && options.weaponId && !options.isDeploying);
+      this._fpsRoot.visible = showVm;
+      if (showVm) {
+        this._syncFpsWeapon(options.weaponId);
+        if (options.isMoving) {
+          this._fpsBobPhase += dt * (options.isSprinting ? 12 : 8);
+        }
+        const bobX = options.isMoving ? Math.cos(this._fpsBobPhase * 0.5) * 0.012 : 0;
+        const bobY = options.isMoving ? Math.sin(this._fpsBobPhase) * 0.012 : 0;
+        const adsX = options.isAiming ? 0.06 : 0.22;
+        const adsY = options.isAiming ? -0.17 : -0.21;
+        this._fpsRoot.position.set(adsX + bobX, adsY + bobY, -0.44 + this._fpsRecoilZ);
+        this._fpsRoot.rotation.x = this._fpsRecoilZ * 1.4;
+      }
       return;
     }
+
+    this._fpsRoot.visible = false;
 
     const desiredDist = options.isDeploying ? 6.0 : options.isAiming ? 2.1 : this.tpsDesiredDistance;
     const cosPitch = Math.cos(effectivePitch);

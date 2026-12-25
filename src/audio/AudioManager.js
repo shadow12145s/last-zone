@@ -236,28 +236,42 @@ export class AudioManager {
 
     switch (weaponId) {
       case 'SMG':
-        this._playNoise(0.09, 'bandpass', 1800, 450, 0.34 * v);
-        this._playTone('triangle', 220, 75, 0.07, 0.25 * v);
+        // Rapid punch + tight suppressed crack + crisp bolt clack + light tail
+        this._playNoise(0.075, 'bandpass', 2400, 520, 0.36 * v);
+        this._playTone('triangle', 260, 72, 0.06, 0.28 * v);
+        this._playTone('square', 980, 420, 0.025, 0.1 * v);
+        this._playNoise(0.18, 'lowpass', 900, 180, 0.11 * v, 0.04);
         break;
       case 'SHOTGUN':
-        this._playNoise(0.28, 'lowpass', 2400, 180, 0.58 * v);
-        this._playTone('sawtooth', 140, 38, 0.2, 0.42 * v);
+        // Heavy boom + wide blast crack + pump clack + deep outdoor tail
+        this._playNoise(0.28, 'lowpass', 3200, 160, 0.62 * v);
+        this._playTone('sawtooth', 155, 34, 0.22, 0.48 * v);
+        this._playTone('sine', 110, 32, 0.24, 0.42 * v);
+        this._playNoise(0.45, 'lowpass', 1100, 120, 0.2 * v, 0.08);
         break;
       case 'SNIPER':
-        this._playNoise(0.35, 'highpass', 1400, 220, 0.55 * v);
-        this._playTone('sawtooth', 320, 48, 0.24, 0.42 * v);
+        // High-caliber supersonic whip crack + heavy chest kick + valley canyon echo
+        this._playNoise(0.32, 'highpass', 1900, 260, 0.58 * v);
+        this._playTone('sawtooth', 360, 44, 0.26, 0.46 * v);
+        this._playTone('sine', 140, 36, 0.22, 0.36 * v);
+        this._playNoise(0.62, 'bandpass', 1200, 180, 0.24 * v, 0.09);
         break;
       case 'AR':
       default:
-        this._playNoise(0.14, 'bandpass', 1500, 320, 0.42 * v);
-        this._playTone('sawtooth', 185, 60, 0.11, 0.3 * v);
+        // Tactical 5.56mm snap + carrier cycle + crisp open-air tail
+        this._playNoise(0.13, 'bandpass', 2100, 340, 0.46 * v);
+        this._playTone('sawtooth', 210, 56, 0.11, 0.34 * v);
+        this._playTone('square', 780, 310, 0.03, 0.11 * v, 0.02);
+        this._playNoise(0.28, 'lowpass', 950, 160, 0.16 * v, 0.05);
         break;
     }
   }
 
   playReload() {
-    this._playTone('square', 420, 310, 0.06, 0.14, 0);
-    this._playTone('square', 580, 760, 0.07, 0.16, 0.22);
+    this._playTone('square', 420, 290, 0.05, 0.13, 0);
+    this._playTone('triangle', 220, 340, 0.07, 0.16, 0.22);
+    this._playNoise(0.06, 'bandpass', 1800, 900, 0.14, 0.44);
+    this._playTone('square', 680, 920, 0.06, 0.15, 0.46);
   }
 
   playEmptyClick() {
@@ -312,6 +326,28 @@ export class AudioManager {
   playZoneWarning() {
     this._playTone('sawtooth', 340, 280, 0.18, 0.12, 0);
     this._playTone('sawtooth', 340, 280, 0.18, 0.12, 0.24);
+  }
+
+  playZoneCrackle() {
+    this._playNoise(0.14, 'highpass', 2600, 1100, 0.09);
+    this._playTone('sawtooth', 110, 88, 0.12, 0.05);
+  }
+
+  playDeviceActivate() {
+    this._playTone('sine', 440, 880, 0.16, 0.18, 0);
+    this._playTone('triangle', 880, 1320, 0.2, 0.16, 0.12);
+  }
+
+  playZombieGroan(distanceFactor = 1) {
+    if (!this._ready() || distanceFactor <= 0.05) return;
+    const v = Math.min(1, distanceFactor);
+    this._playTone('sawtooth', 115, 74, 0.34, 0.14 * v);
+    this._playNoise(0.28, 'bandpass', 480, 220, 0.11 * v);
+  }
+
+  playZombieAttack() {
+    this._playNoise(0.15, 'bandpass', 1200, 280, 0.26);
+    this._playTone('sawtooth', 170, 62, 0.14, 0.22);
   }
 
   playCountdownBeep(finalGo = false) {

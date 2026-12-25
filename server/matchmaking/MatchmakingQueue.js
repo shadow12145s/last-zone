@@ -12,7 +12,7 @@ export class MatchmakingQueue {
   enqueue(socket, payload = {}) {
     this.cancel(socket);
 
-    const mode = ['SOLO', 'DUO', 'SQUAD'].includes(payload.mode) ? payload.mode : 'SOLO';
+    const mode = ['SOLO', 'DUO', 'SQUAD', 'ZOMBIE'].includes(payload.mode) ? payload.mode : 'SOLO';
     const map = payload.map || 'VEYRON_ISLAND';
 
     // 1. Search for an open non-full compatible public room

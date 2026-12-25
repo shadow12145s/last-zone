@@ -13,12 +13,14 @@ import { PhysicsManager } from '../physics/PhysicsManager.js';
 import { EnvironmentManager } from '../world/EnvironmentManager.js';
 import { LootManager, LootType } from '../world/LootManager.js';
 import { SafeZoneManager } from '../world/SafeZoneManager.js';
+import { ZoneDevices } from '../world/ZoneDevices.js';
 import { CombatEffectsManager } from '../combat/CombatEffectsManager.js';
 import { TrainingTargets } from '../gameplay/TrainingTargets.js';
 import { LobbyStage } from '../lobby/LobbyStage.js';
 import { PlayerController } from '../player/PlayerController.js';
 import { RemotePlayer } from '../player/RemotePlayer.js';
 import { BotManager } from '../ai/BotManager.js';
+import { ZombieManager } from '../ai/ZombieManager.js';
 import { CameraManager } from '../camera/CameraManager.js';
 import { InputManager } from '../input/InputManager.js';
 import { UIManager } from '../ui/UIManager.js';
@@ -59,15 +61,17 @@ export class GameEngine {
     this.lobbyStage = null;
     this.lootManager = null;
     this.safeZoneManager = null;
+    this.zoneDevices = null;
     this.effectsManager = null;
     this.trainingTargets = null;
     this.playerController = null;
     this.botManager = null;
+    this.zombieManager = null;
     this.cameraManager = null;
     this.inputManager = null;
 
     this.remotePlayers = new Map(); // playerId -> RemotePlayer
-    this.activeMode = 'OFFLINE_SOLO'; // OFFLINE_SOLO | TRAINING_GROUND | ONLINE_SOLO | ONLINE_DUO | ONLINE_SQUAD | CUSTOM_ROOM
+    this.activeMode = 'OFFLINE_SOLO';
     this.isOnlineMatch = false;
     this._offlineReady = true;
 
@@ -80,6 +84,7 @@ export class GameEngine {
     this._lastCountdownSec = 0;
     this._zoneTickAccumulator = 0;
     this._nearbyLoot = null;
+    this._nearbyDevice = null;
     this._stageDragging = false;
     this._stageLastX = 0;
 
@@ -116,6 +121,7 @@ export class GameEngine {
     this.sceneManager = new SceneManager(this.quality);
     this.rendererManager = new RendererManager(this.canvas, this.quality);
     this.cameraManager = new CameraManager(this.quality);
+    this.cameraManager.attachToScene(this.sceneManager.scene);
     this.cameraManager.setAspect(this.rendererManager.getAspect());
 
     this.inputManager = new InputManager(this.canvas, this.uiManager.elements);
@@ -193,9 +199,11 @@ export class GameEngine {
     this.lobbyStage = new LobbyStage(this.sceneManager);
     this.lootManager = new LootManager(this.sceneManager);
     this.safeZoneManager = new SafeZoneManager(this.sceneManager);
+    this.zoneDevices = new ZoneDevices(this.sceneManager);
     this.effectsManager = new CombatEffectsManager(this.sceneManager);
     this.trainingTargets = new TrainingTargets(this.sceneManager, this.physicsManager);
     this.botManager = new BotManager(this.sceneManager, this.physicsManager);
+    this.zombieManager = new ZombieManager(this.sceneManager, this.physicsManager);
 
     this._unsubscribeFixed = this.physicsManager.onFixedStep((fixedDt) => {
       this._onFixedStep(fixedDt);
@@ -431,8 +439,11 @@ export class GameEngine {
     }
   }
 
-  _buildPlayableWorld({ isWaiting = false, isTraining = false, deployFromSky = false } = {}) {
+  _buildPlayableWorld({ isWaiting = false, isTraining = false, deployFromSky = false, seed = null } = {}) {
     this._disposeMatchWorld();
+
+    const isZombie =
+      this.activeMode === 'OFFLINE_ZOMBIE' || this.activeMode === 'ONLINE_ZOMBIE';
 
     this.environmentManager = new EnvironmentManager(
       this.sceneManager,
@@ -441,6 +452,7 @@ export class GameEngine {
     );
     this.environmentManager.build();
     this.safeZoneManager.init();
+    this.zoneDevices.init();
     this.effectsManager.init();
     this.uiManager.minimap.bakeTerrain();
     this.uiManager.clearKillFeed();
@@ -449,7 +461,7 @@ export class GameEngine {
       this.trainingTargets.init();
       this.lootManager.init(2026);
     } else if (!isWaiting) {
-      this.lootManager.init(Date.now() & 0xffffff);
+      this.lootManager.init(seed ?? (Date.now() & 0xffffff));
     }
 
     this.playerController = new PlayerController(this.sceneManager, this.physicsManager);
@@ -457,12 +469,15 @@ export class GameEngine {
     this.playerController.setFirstPerson(this.cameraManager.mode === 'FPS');
 
     const skinId = this.profileStore.data.selectedCharacter;
-    if (isWaiting || isTraining) {
+    if (isWaiting || isTraining || isZombie) {
       this.playerController.spawn(14, 14, { deployFromSky: false, skinId });
-      if (isTraining) {
+      if (isTraining || isZombie) {
         const pref = this.profileStore.data.preferredWeapon || 'AR';
         this.playerController.slots[0] = createWeaponInstance(pref);
-        this.playerController.slots[1] = createWeaponInstance(pref === 'SNIPER' ? 'AR' : 'SNIPER');
+        this.playerController.slots[1] = createWeaponInstance(pref === 'SHOTGUN' ? 'AR' : 'SHOTGUN');
+        this.playerController.shield = isZombie ? 50 : 0;
+        this.playerController.medkits = 2;
+        this.playerController.shields = 2;
       }
     } else {
       const dropAngle = Math.random() * Math.PI * 2;
@@ -474,7 +489,7 @@ export class GameEngine {
       });
     }
 
-    // Bots ONLY spawn in OFFLINE_SOLO real match start (never in lobby, waiting area, training, or online)
+    // Bots ONLY spawn in OFFLINE_SOLO real match start (never in lobby, waiting area, training, zombie, or online)
     if (!this.isOnlineMatch && !isTraining && !isWaiting && this.activeMode === 'OFFLINE_SOLO') {
       this.botManager.spawnBots(7);
     }
@@ -484,12 +499,20 @@ export class GameEngine {
       this._spawnRemotePlayersFromRoom(this.netClient.roomState);
     }
 
+    // Zombies ONLY spawn in ZOMBIE mode active match (Offline or Online Co-op)
+    if (!isWaiting && isZombie) {
+      this.zombieManager.setSeed(seed ?? 2026);
+      this.zombieManager.startNextWave(14, 14);
+      this.uiManager.addKillFeed('OUTBREAK', 'WAVE 1 INCOMING', 'ZOMBIE');
+    }
+
     this._matchElapsed = 0;
     this._zoneTickAccumulator = 0;
     this._nearbyLoot = null;
+    this._nearbyDevice = null;
 
     this.cameraManager.yaw = 0;
-    this.cameraManager.pitch = isWaiting ? -0.15 : -0.32;
+    this.cameraManager.pitch = isWaiting ? -0.15 : -0.22;
     this.cameraManager.update(
       0.016,
       this.playerController.position,
@@ -528,11 +551,13 @@ export class GameEngine {
     this.lobbyStage?.dispose();
     this._disposeRemotePlayers();
     this.botManager?.dispose();
+    this.zombieManager?.dispose();
     this.trainingTargets?.dispose();
     this.playerController?.dispose();
     this.playerController = null;
     this.lootManager?.dispose();
     this.safeZoneManager?.dispose();
+    this.zoneDevices?.dispose();
     this.effectsManager?.dispose();
     this.environmentManager?.dispose();
     this.environmentManager = null;
@@ -556,7 +581,11 @@ export class GameEngine {
     this.uiManager.setModeError('');
     this.uiManager.setLobbyFeedback('');
 
-    if (this.activeMode === 'OFFLINE_SOLO' || this.activeMode === 'TRAINING_GROUND') {
+    if (
+      this.activeMode === 'OFFLINE_SOLO' ||
+      this.activeMode === 'TRAINING_GROUND' ||
+      this.activeMode === 'OFFLINE_ZOMBIE'
+    ) {
       this._tryLockLandscape();
       this.isOnlineMatch = false;
       this._offlineReady = true;
@@ -575,7 +604,9 @@ export class GameEngine {
         ? 'DUO'
         : this.activeMode === 'ONLINE_SQUAD'
           ? 'SQUAD'
-          : 'SOLO';
+          : this.activeMode === 'ONLINE_ZOMBIE'
+            ? 'ZOMBIE'
+            : 'SOLO';
 
     this.isOnlineMatch = true;
     this.stateManager.transition(GameState.MATCHMAKING);
@@ -763,9 +794,15 @@ export class GameEngine {
       if (this.stateManager.canTransition(GameState.MATCH_START)) {
         this.stateManager.transition(GameState.MATCH_START);
       }
-      this._buildPlayableWorld({ isWaiting: false, isTraining: false, deployFromSky: true });
+      const isZombieCoop = this.activeMode === 'ONLINE_ZOMBIE';
+      this._buildPlayableWorld({
+        isWaiting: false,
+        isTraining: false,
+        deployFromSky: !isZombieCoop,
+        seed: payload.seed,
+      });
       this.audioManager.playCountdownBeep(true);
-      this.stateManager.transition(GameState.DEPLOYMENT);
+      this.stateManager.transition(isZombieCoop ? GameState.PLAYING : GameState.DEPLOYMENT);
       this.inputManager.setEnabled(true);
       if (!this.quality.isTouchDevice) {
         this.inputManager.requestPointerLock();
@@ -775,10 +812,15 @@ export class GameEngine {
 
   _startOfflineBattleRoyaleDrop() {
     this.stateManager.transition(GameState.MATCH_START);
-    this._buildPlayableWorld({ isWaiting: false, isTraining: false, deployFromSky: true });
+    const isZombie = this.activeMode === 'OFFLINE_ZOMBIE';
+    this._buildPlayableWorld({
+      isWaiting: false,
+      isTraining: false,
+      deployFromSky: !isZombie,
+    });
     this.audioManager.playCountdownBeep(true);
 
-    this.stateManager.transition(GameState.DEPLOYMENT);
+    this.stateManager.transition(isZombie ? GameState.PLAYING : GameState.DEPLOYMENT);
     this.inputManager.setEnabled(true);
     if (!this.quality.isTouchDevice) {
       this.inputManager.requestPointerLock();
@@ -912,6 +954,36 @@ export class GameEngine {
         combatants: this._combatants,
         onFireWeapon: (bot, target) => this._handleBotFire(bot, target),
       });
+    } else if (
+      (this.activeMode === 'OFFLINE_ZOMBIE' || this.activeMode === 'ONLINE_ZOMBIE') &&
+      this.stateManager.is(GameState.PLAYING)
+    ) {
+      const zombieTargets = [this.playerController, ...this.remotePlayers.values()];
+      this.zombieManager.fixedUpdate(
+        fixedDt,
+        zombieTargets,
+        (z, target, dmg) => {
+          if (target === this.playerController && this.playerController.alive) {
+            const res = this.playerController.takeDamage(dmg);
+            this.audioManager.playZombieAttack();
+            this.uiManager.triggerDamageFlash();
+            if (res.shieldBroken) this.audioManager.playShieldBreak();
+            if (res.eliminated) {
+              this._finishMatch(false, 2);
+            }
+          }
+        },
+        (dist) => this.audioManager.playZombieGroan(Math.max(0, 1 - dist / 40)),
+        (clearedWave) => {
+          this.uiManager.addKillFeed('ZOMBIE HORDE', `WAVE ${clearedWave} CLEARED!`, '+AMMO');
+          if (this.playerController?.alive) {
+            this.playerController.shield = Math.min(100, this.playerController.shield + 40);
+            for (const s of this.playerController.slots) {
+              if (s) s.reserve += WeaponDefs[s.id].magSize * 2;
+            }
+          }
+        }
+      );
     }
   }
 
@@ -926,8 +998,21 @@ export class GameEngine {
       }
     }
 
+    this._nearbyDevice = this.zoneDevices?.findNearestReady(player.position, 3.2) || null;
     this._nearbyLoot = this.lootManager.findNearestPickup(player.position, 2.5);
-    if (this._nearbyLoot) {
+
+    const interactPressed = this.inputManager.consumeInteract();
+    if (this._nearbyDevice && interactPressed) {
+      const activated = this.zoneDevices.activate(
+        this._nearbyDevice,
+        player,
+        this.safeZoneManager,
+        this.audioManager
+      );
+      if (activated) {
+        this.uiManager.addKillFeed('ZONE DEVICE', activated.message, activated.kind);
+      }
+    } else if (this._nearbyLoot) {
       const autoEligible =
         this.quality.settings.autoLoot &&
         (this._nearbyLoot.type === LootType.AMMO ||
@@ -935,11 +1020,9 @@ export class GameEngine {
           (this._nearbyLoot.type === LootType.SHIELD && player.shields < 2) ||
           (this._nearbyLoot.type === LootType.WEAPON && !player.slots[1]));
 
-      if (autoEligible || this.inputManager.consumeInteract()) {
+      if (autoEligible || interactPressed) {
         this._collectLootForPlayer(this._nearbyLoot);
       }
-    } else {
-      this.inputManager.consumeInteract();
     }
 
     const weapon = player.activeWeapon;
@@ -987,6 +1070,18 @@ export class GameEngine {
   }
 
   _tryManualPickup() {
+    if (this._nearbyDevice && this.playerController) {
+      const activated = this.zoneDevices.activate(
+        this._nearbyDevice,
+        this.playerController,
+        this.safeZoneManager,
+        this.audioManager
+      );
+      if (activated) {
+        this.uiManager.addKillFeed('ZONE DEVICE', activated.message, activated.kind);
+      }
+      return;
+    }
     if (this._nearbyLoot) {
       this._collectLootForPlayer(this._nearbyLoot);
     }
@@ -1082,6 +1177,27 @@ export class GameEngine {
             }
             continue;
           }
+        }
+
+        // Zombie Horde Mode target check
+        const hitZombie = this.zombieManager?.getZombieByColliderHandle(hit.collider.handle);
+        if (hitZombie && hitZombie.alive) {
+          const isHeadshot = this._hitPoint.y - hitZombie.position.y >= 1.35;
+          const dmg = def.damage * (isHeadshot ? 1.75 : 1);
+          const zRes = hitZombie.takeDamage(dmg);
+          player.shotsHit += 1;
+          player.damageDealt += dmg;
+          this.effectsManager.spawnImpact(this._hitPoint, isHeadshot ? 0xfbbf24 : 0x22c55e, 5);
+          this.uiManager.triggerHitmarker(isHeadshot);
+          this.audioManager.playHitmarker(isHeadshot);
+          if (zRes.eliminated) {
+            player.kills += 1;
+            this.zombieManager.totalSlain += 1;
+            this.audioManager.playElimination();
+            this.uiManager.showEliminationToast(hitZombie.callsign);
+            this.lootManager.spawnPickup(LootType.AMMO, hitZombie.position.x, hitZombie.position.z);
+          }
+          continue;
         }
 
         const hitBot = this.botManager.getBotByColliderHandle(hit.collider.handle);
@@ -1221,6 +1337,7 @@ export class GameEngine {
     ) {
       const died = this.playerController.takeZoneDamage(dmg);
       this.uiManager.triggerDamageFlash();
+      this.audioManager.playZoneCrackle();
       if (died) {
         this._finishMatch(false, this.botManager.getAliveCount() + 1);
         return;
@@ -1335,8 +1452,10 @@ export class GameEngine {
       }
 
       this.lootManager.update(this._elapsedTime);
+      this.zoneDevices?.update(dt);
       this.effectsManager.update(dt);
       this.trainingTargets?.update(dt);
+      this.zombieManager?.updateVisuals(dt);
       this.playerController.updateVisuals(dt, this.cameraManager.yaw);
 
       if (!this.isOnlineMatch) {
@@ -1377,6 +1496,10 @@ export class GameEngine {
           targetFov,
           isAiming: this.playerController.isAiming,
           isDeploying: this.playerController.isDeploying,
+          weaponId: this.playerController.activeWeapon?.id,
+          showViewmodel: this.playerController.alive,
+          isMoving: this.playerController.horizontalSpeed > 0.35,
+          isSprinting: this.playerController.isSprinting,
         }
       );
 
@@ -1423,6 +1546,7 @@ export class GameEngine {
         aliveCount,
         totalPlayers,
         nearbyLoot: this._nearbyLoot,
+        nearbyDevice: this._nearbyDevice,
         nowMs,
         matchElapsed: this._matchElapsed,
         gameState: this.stateManager.state,
@@ -1430,6 +1554,8 @@ export class GameEngine {
         teamLabel,
         teammates,
         isTraining: this.activeMode === 'TRAINING_GROUND',
+        zombieWave: this.zombieManager?.wave || 0,
+        zombieAlive: this.zombieManager?.getAliveCount() || 0,
       });
     } else if (
       this.stateManager.is(GameState.MAIN_MENU) ||

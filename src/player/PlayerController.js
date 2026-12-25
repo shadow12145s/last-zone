@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ISLAND_CONFIG, getTerrainHeight } from '../world/TerrainNoise.js';
 import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
+import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 import { LootType } from '../world/LootManager.js';
 import { CharacterSkins } from '../core/ProfileStore.js';
 
@@ -221,17 +222,19 @@ export class PlayerController {
   }
 
   _refreshWeaponAppearance() {
-    const w = this.activeWeapon;
-    if (!this._tpsGunMesh) return;
-    if (!w) {
-      this._tpsGunMesh.visible = false;
-      return;
+    if (!this._parts.armR) return;
+    if (this._tpsGunMesh && this._tpsGunMesh.parent) {
+      this._tpsGunMesh.parent.remove(this._tpsGunMesh);
+      this._tpsGunMesh = null;
     }
-    this._tpsGunMesh.visible = true;
-    const def = WeaponDefs[w.id];
-    this._tpsGunMesh.material.color.setHex(def.bodyColor);
-    const lenScale = w.id === 'SNIPER' ? 1.45 : w.id === 'SHOTGUN' ? 1.15 : w.id === 'SMG' ? 0.8 : 1.05;
-    this._tpsGunMesh.scale.set(1, 1, lenScale);
+
+    const w = this.activeWeapon;
+    if (!w) return;
+
+    const gun = buildWeaponMesh(w.id);
+    gun.position.set(0, -0.44, -0.22);
+    this._parts.armR.add(gun);
+    this._tpsGunMesh = gun;
   }
 
   get collider() {

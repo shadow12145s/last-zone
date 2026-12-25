@@ -33,6 +33,8 @@ export class SafeZoneManager {
     this.damagePerSec = 2;
 
     this._wallMesh = null;
+    this._ringMesh = null;
+    this._pulseElapsed = 0;
   }
 
   init() {
@@ -42,15 +44,16 @@ export class SafeZoneManager {
     this.currentX = 0;
     this.currentZ = 0;
     this.currentRadius = 155;
+    this._pulseElapsed = 0;
 
     this._planNextTarget();
 
     // Translucent cylindrical storm barrier
-    const geo = new THREE.CylinderGeometry(1, 1, 110, 48, 1, true);
+    const geo = new THREE.CylinderGeometry(1, 1, 110, 56, 1, true);
     const mat = new THREE.MeshBasicMaterial({
       color: 0x3b82f6,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.28,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -60,6 +63,21 @@ export class SafeZoneManager {
     this._wallMesh.scale.set(this.currentRadius, 1, this.currentRadius);
     this._wallMesh.renderOrder = 2;
     this.sceneManager.addWorldObject(this._wallMesh);
+
+    // Ground storm boundary energy ring
+    const ringGeo = new THREE.RingGeometry(0.985, 1.015, 64);
+    ringGeo.rotateX(-Math.PI * 0.5);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this._ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    this._ringMesh.position.set(this.currentX, 1.4, this.currentZ);
+    this._ringMesh.scale.setScalar(this.currentRadius);
+    this.sceneManager.addWorldObject(this._ringMesh);
   }
 
   _planNextTarget() {
@@ -118,11 +136,23 @@ export class SafeZoneManager {
       }
     }
 
+    this._pulseElapsed += dt;
+
     if (this._wallMesh) {
       this._wallMesh.position.set(this.currentX, 42, this.currentZ);
       this._wallMesh.scale.set(Math.max(1, this.currentRadius), 1, Math.max(1, this.currentRadius));
       this._wallMesh.material.color.setHex(
         this.state === 'SHRINKING' ? 0xef4444 : 0x3b82f6
+      );
+      this._wallMesh.material.opacity =
+        (this.state === 'SHRINKING' ? 0.34 : 0.24) + Math.sin(this._pulseElapsed * 3.5) * 0.05;
+    }
+
+    if (this._ringMesh) {
+      this._ringMesh.position.set(this.currentX, 1.4, this.currentZ);
+      this._ringMesh.scale.setScalar(Math.max(1, this.currentRadius));
+      this._ringMesh.material.color.setHex(
+        this.state === 'SHRINKING' ? 0xf87171 : 0x38bdf8
       );
     }
   }
@@ -143,6 +173,14 @@ export class SafeZoneManager {
       this._wallMesh.geometry.dispose();
       this._wallMesh.material.dispose();
       this._wallMesh = null;
+    }
+    if (this._ringMesh) {
+      if (this._ringMesh.parent) {
+        this._ringMesh.parent.remove(this._ringMesh);
+      }
+      this._ringMesh.geometry.dispose();
+      this._ringMesh.material.dispose();
+      this._ringMesh = null;
     }
   }
 }

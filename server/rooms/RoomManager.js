@@ -20,6 +20,7 @@ function generateRoomCode(existing) {
 }
 
 function assignTeamForMode(mode, slotIndex) {
+  if (mode === 'ZOMBIE') return 0; // All players co-op on same team against hordes
   if (mode === 'DUO') return Math.floor(slotIndex / 2); // Teams 0..3
   if (mode === 'SQUAD') return Math.floor(slotIndex / 4); // Teams 0..1
   return slotIndex; // SOLO / CUSTOM FFA default
@@ -101,7 +102,7 @@ export class RoomManager {
       this.leaveRoom(socket);
     }
 
-    const mode = ['SOLO', 'DUO', 'SQUAD', 'CUSTOM'].includes(payload.mode)
+    const mode = ['SOLO', 'DUO', 'SQUAD', 'ZOMBIE', 'CUSTOM'].includes(payload.mode)
       ? payload.mode
       : 'SOLO';
     const map = payload.map || 'VEYRON_ISLAND';
@@ -443,8 +444,8 @@ export class RoomManager {
     const target = room.players.find((p) => p.playerId === payload.targetPlayerId && p.alive);
     if (!target) return;
 
-    // Prevent friendly fire in DUO/SQUAD
-    if ((room.mode === 'DUO' || room.mode === 'SQUAD') && target.teamId === shooter.teamId) {
+    // Prevent friendly fire in DUO/SQUAD/ZOMBIE
+    if ((room.mode === 'DUO' || room.mode === 'SQUAD' || room.mode === 'ZOMBIE') && target.teamId === shooter.teamId) {
       return;
     }
 

@@ -7,11 +7,20 @@ import { MinimapRenderer } from './MinimapRenderer.js';
 const MODE_LABELS = Object.freeze({
   OFFLINE_SOLO: 'OFFLINE SOLO',
   TRAINING_GROUND: 'TRAINING GROUND',
+  OFFLINE_ZOMBIE: 'ZOMBIE HORDE',
+  ONLINE_ZOMBIE: 'ZOMBIE CO-OP',
   ONLINE_SOLO: 'ONLINE SOLO',
   ONLINE_DUO: 'ONLINE DUO',
   ONLINE_SQUAD: 'ONLINE SQUAD',
   CUSTOM_ROOM: 'CUSTOM ROOM',
 });
+
+const FIELD_TIPS = [
+  'Press V or tap the Eye icon anytime to toggle TPS & FPS camera seamlessly.',
+  'Activate Zone Scanner Beacons & Shield Pylons [E] across Veyron Island for storm intel & shields.',
+  'In Zombie Mode, aim for glowing headshots (1.75x damage) to clear hordes before Brutes close in!',
+  'Stay inside the Safe Zone ring — Storm damage escalates every phase.',
+];
 
 /**
  * Manages DOM menus, 3D Lobby HUD, Matchmaking, Armory/Shop/Events/News drawers,
@@ -31,6 +40,12 @@ export class UIManager {
       loadingScreen: document.getElementById('screen-loading'),
       loadingBar: document.getElementById('loading-bar'),
       loadingStatus: document.getElementById('loading-status'),
+      loadingPct: document.getElementById('loading-pct'),
+      loadingTip: document.getElementById('loading-tip'),
+      loadStepEngine: document.getElementById('load-step-engine'),
+      loadStepPhysics: document.getElementById('load-step-physics'),
+      loadStepIsland: document.getElementById('load-step-island'),
+      loadStepNet: document.getElementById('load-step-net'),
 
       menuScreen: document.getElementById('screen-menu'),
       menuUsername: document.getElementById('menu-username'),
@@ -253,9 +268,8 @@ export class UIManager {
       this._soloIsOnline = false;
       this.elements.btnTabOffline.classList.add('active');
       this.elements.btnTabOnline?.classList.remove('active');
-      if (this.selectedMode === 'ONLINE_SOLO') {
-        this.setSelectedMode('OFFLINE_SOLO');
-      }
+      if (this.selectedMode === 'ONLINE_SOLO') this.setSelectedMode('OFFLINE_SOLO');
+      if (this.selectedMode === 'ONLINE_ZOMBIE') this.setSelectedMode('OFFLINE_ZOMBIE');
     });
 
     this.elements.btnTabOnline?.addEventListener('click', () => {
@@ -263,9 +277,8 @@ export class UIManager {
       this._soloIsOnline = true;
       this.elements.btnTabOnline.classList.add('active');
       this.elements.btnTabOffline?.classList.remove('active');
-      if (this.selectedMode === 'OFFLINE_SOLO') {
-        this.setSelectedMode('ONLINE_SOLO');
-      }
+      if (this.selectedMode === 'OFFLINE_SOLO') this.setSelectedMode('ONLINE_SOLO');
+      if (this.selectedMode === 'OFFLINE_ZOMBIE') this.setSelectedMode('ONLINE_ZOMBIE');
     });
 
     this.elements.modeCardsGrid?.querySelectorAll('.mode-card').forEach((card) => {
@@ -274,6 +287,8 @@ export class UIManager {
         let mode = card.getAttribute('data-mode') || 'SOLO';
         if (mode === 'SOLO') {
           mode = this._soloIsOnline ? 'ONLINE_SOLO' : 'OFFLINE_SOLO';
+        } else if (mode === 'ZOMBIE') {
+          mode = this._soloIsOnline ? 'ONLINE_ZOMBIE' : 'OFFLINE_ZOMBIE';
         }
         this.setSelectedMode(mode);
       });
@@ -382,9 +397,13 @@ export class UIManager {
   setSelectedMode(mode) {
     this.selectedMode = mode;
     const isSolo = mode === 'OFFLINE_SOLO' || mode === 'ONLINE_SOLO';
+    const isZombie = mode === 'OFFLINE_ZOMBIE' || mode === 'ONLINE_ZOMBIE';
     this.elements.modeCardsGrid?.querySelectorAll('.mode-card').forEach((card) => {
       const cardMode = card.getAttribute('data-mode');
-      card.classList.toggle('active', cardMode === mode || (cardMode === 'SOLO' && isSolo));
+      card.classList.toggle(
+        'active',
+        cardMode === mode || (cardMode === 'SOLO' && isSolo) || (cardMode === 'ZOMBIE' && isZombie)
+      );
     });
     const preferOnline = mode.startsWith('ONLINE_') || mode === 'CUSTOM_ROOM';
     this.elements.btnTabOnline?.classList.toggle('active', preferOnline);
@@ -576,11 +595,23 @@ export class UIManager {
   }
 
   setLoadingProgress(percent, status) {
+    const pct = Math.max(0, Math.min(100, Math.round(percent)));
     if (this.elements.loadingBar) {
-      this.elements.loadingBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+      this.elements.loadingBar.style.width = `${pct}%`;
+    }
+    if (this.elements.loadingPct) {
+      this.elements.loadingPct.textContent = `${pct}%`;
     }
     if (this.elements.loadingStatus && status) {
       this.elements.loadingStatus.textContent = status;
+    }
+    this.elements.loadStepEngine?.classList.toggle('active', pct >= 10);
+    this.elements.loadStepPhysics?.classList.toggle('active', pct >= 40);
+    this.elements.loadStepIsland?.classList.toggle('active', pct >= 70);
+    this.elements.loadStepNet?.classList.toggle('active', pct >= 95);
+    if (this.elements.loadingTip) {
+      const idx = Math.min(FIELD_TIPS.length - 1, Math.floor(pct / 26));
+      this.elements.loadingTip.textContent = FIELD_TIPS[idx];
     }
   }
 
@@ -889,6 +920,7 @@ export class UIManager {
       aliveCount,
       totalPlayers,
       nearbyLoot,
+      nearbyDevice = null,
       nowMs,
       matchElapsed = 0,
       gameState,
@@ -896,6 +928,8 @@ export class UIManager {
       teamLabel = '',
       teammates = [],
       isTraining = false,
+      zombieWave = 0,
+      zombieAlive = 0,
     } = context;
 
     this._fpsFrames += 1;
@@ -933,7 +967,11 @@ export class UIManager {
     if (this.elements.hudCamera) this.elements.hudCamera.textContent = cameraMode;
     if (this.elements.hudFps) this.elements.hudFps.textContent = String(this._currentFps);
     if (this.elements.hudAlive) {
-      this.elements.hudAlive.textContent = isTraining ? 'RANGE' : `${aliveCount}/${totalPlayers}`;
+      this.elements.hudAlive.textContent = isTraining
+        ? 'RANGE'
+        : zombieWave > 0
+          ? `W${zombieWave} (${zombieAlive})`
+          : `${aliveCount}/${totalPlayers}`;
     }
     if (this.elements.hudTimer) {
       const m = Math.floor(matchElapsed / 60);
@@ -1031,7 +1069,10 @@ export class UIManager {
       }
     }
 
-    if (nearbyLoot && this.elements.lootPrompt) {
+    if (nearbyDevice && this.elements.lootPrompt) {
+      this.elements.lootPrompt.textContent = `[E] ${nearbyDevice.label}`;
+      this.elements.lootPrompt.classList.remove('hidden');
+    } else if (nearbyLoot && this.elements.lootPrompt) {
       this.elements.lootPrompt.textContent = `[E] ${nearbyLoot.label}`;
       this.elements.lootPrompt.classList.remove('hidden');
     } else {
@@ -1053,7 +1094,7 @@ export class UIManager {
       }
       if (this.elements.zoneStatus) {
         this.elements.zoneStatus.textContent = outside
-          ? 'OUTSIDE ZONE!'
+          ? `STORM -${safeZone.damagePerSec}/s`
           : safeZone.state === 'SHRINKING'
             ? 'SHRINKING'
             : safeZone.state === 'FINAL'
