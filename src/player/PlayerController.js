@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ISLAND_CONFIG, getTerrainHeight } from '../world/TerrainNoise.js';
 import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
 import { LootType } from '../world/LootManager.js';
+import { CharacterSkins } from '../core/ProfileStore.js';
 
 const CAPSULE_RADIUS = 0.4;
 const CAPSULE_HALF_HEIGHT = 0.55;
@@ -33,6 +34,7 @@ export class PlayerController {
     // Combat & BR stats
     this.alive = true;
     this.callsign = 'YOU';
+    this.skinId = 'VANGUARD';
     this.health = 100;
     this.maxHealth = 100;
     this.shield = 0;
@@ -78,6 +80,9 @@ export class PlayerController {
 
   spawn(x = ISLAND_CONFIG.spawnX, z = ISLAND_CONFIG.spawnZ, options = {}) {
     const startAltitude = options.deployFromSky ? options.altitude || 72 : null;
+    if (options.skinId) {
+      this.skinId = options.skinId;
+    }
     const groundY = getTerrainHeight(x, z);
     const feetY = startAltitude !== null ? Math.max(groundY + 12, startAltitude) : groundY + 0.35;
     const centerY = feetY + CAPSULE_CENTER_TO_FEET;
@@ -130,11 +135,12 @@ export class PlayerController {
   _buildCharacterMesh() {
     this._root.clear();
 
-    const matSuit = new THREE.MeshStandardMaterial({ color: 0x2c3b4d, roughness: 0.78, flatShading: true });
+    const skin = CharacterSkins[this.skinId] || CharacterSkins.VANGUARD;
+    const matSuit = new THREE.MeshStandardMaterial({ color: skin.armorColor, roughness: 0.78, flatShading: true });
     const matArmor = new THREE.MeshStandardMaterial({ color: 0x1d2530, roughness: 0.68, flatShading: true });
-    const matAccent = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55, flatShading: true });
+    const matAccent = new THREE.MeshStandardMaterial({ color: skin.accentColor, roughness: 0.55, flatShading: true });
     const matSkin = new THREE.MeshStandardMaterial({ color: 0xdcb494, roughness: 0.85, flatShading: true });
-    const matHelmet = new THREE.MeshStandardMaterial({ color: 0x3b4d3b, roughness: 0.7, flatShading: true });
+    const matHelmet = new THREE.MeshStandardMaterial({ color: skin.helmetColor, roughness: 0.7, flatShading: true });
 
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 0.32), matSuit);
     torso.position.y = 1.12;

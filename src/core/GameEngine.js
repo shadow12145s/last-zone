@@ -6,6 +6,7 @@ import {
   detectQualityProfile,
   saveUserSettings,
 } from './QualityConfig.js';
+import { ProfileStore } from './ProfileStore.js';
 import { SceneManager } from '../engine/SceneManager.js';
 import { RendererManager } from '../engine/RendererManager.js';
 import { PhysicsManager } from '../physics/PhysicsManager.js';
@@ -13,20 +14,24 @@ import { EnvironmentManager } from '../world/EnvironmentManager.js';
 import { LootManager, LootType } from '../world/LootManager.js';
 import { SafeZoneManager } from '../world/SafeZoneManager.js';
 import { CombatEffectsManager } from '../combat/CombatEffectsManager.js';
+import { TrainingTargets } from '../gameplay/TrainingTargets.js';
+import { LobbyStage } from '../lobby/LobbyStage.js';
 import { PlayerController } from '../player/PlayerController.js';
+import { RemotePlayer } from '../player/RemotePlayer.js';
 import { BotManager } from '../ai/BotManager.js';
 import { CameraManager } from '../camera/CameraManager.js';
 import { InputManager } from '../input/InputManager.js';
 import { UIManager } from '../ui/UIManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
-import { WeaponDefs } from '../weapons/WeaponDefs.js';
+import { MultiplayerClient } from '../multiplayer/MultiplayerClient.js';
+import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
 
-const TOTAL_PARTICIPANTS = 8;
-const BOT_CALLSIGNS = ['VORTEX', 'SPECTRE', 'KESTREL', 'TITAN', 'NOMAD', 'VIPER', 'APEX-7'];
+const OFFLINE_TOTAL_PLAYERS = 8;
 
 /**
- * Top-level Battle Royale coordinator managing rendering, physics, combat,
- * AI bots, loot, safe zone, audio, and clean resource disposal.
+ * Top-level Online + Offline Battle Royale coordinator for LAST ZONE V1.0.
+ * Strictly separates Main Menu / 3D Lobby / Matchmaking from active simulation,
+ * supporting Offline Solo (7 AI), Training Ground, and 8-Player Socket.IO matches.
  */
 export class GameEngine {
   constructor(canvas) {
@@ -36,34 +41,48 @@ export class GameEngine {
 
     this.canvas = canvas;
     this.quality = detectQualityProfile();
+    this.profileStore = new ProfileStore();
     this.stateManager = new GameStateManager();
-    this.uiManager = new UIManager(this.quality);
+    this.uiManager = new UIManager(this.quality, this.profileStore);
     this.audioManager = new AudioManager(
       this.quality.settings.masterVolume,
-      this.quality.settings.muted
+      this.quality.settings.muted,
+      this.quality.settings.musicVolume,
+      this.quality.settings.sfxVolume
     );
+    this.netClient = new MultiplayerClient();
 
     this.sceneManager = null;
     this.rendererManager = null;
     this.physicsManager = null;
     this.environmentManager = null;
+    this.lobbyStage = null;
     this.lootManager = null;
     this.safeZoneManager = null;
     this.effectsManager = null;
+    this.trainingTargets = null;
     this.playerController = null;
     this.botManager = null;
     this.cameraManager = null;
     this.inputManager = null;
+
+    this.remotePlayers = new Map(); // playerId -> RemotePlayer
+    this.activeMode = 'OFFLINE_SOLO'; // OFFLINE_SOLO | TRAINING_GROUND | ONLINE_SOLO | ONLINE_DUO | ONLINE_SQUAD | CUSTOM_ROOM
+    this.isOnlineMatch = false;
+    this._offlineReady = true;
 
     this._initialized = false;
     this._rafId = null;
     this._lastTimeMs = 0;
     this._elapsedTime = 0;
     this._matchElapsed = 0;
-    this._countdownTimer = 0;
+    this._phaseCountdown = 0;
     this._lastCountdownSec = 0;
     this._zoneTickAccumulator = 0;
     this._nearbyLoot = null;
+    this._stageDragging = false;
+    this._stageLastX = 0;
+
     this._unsubscribeFixed = null;
     this._unsubscribeState = null;
 
@@ -74,6 +93,7 @@ export class GameEngine {
     this._hitPoint = new THREE.Vector3();
     this._botFireStart = new THREE.Vector3();
     this._botFireEnd = new THREE.Vector3();
+    this._remoteMuzzle = new THREE.Vector3();
     this._combatants = [];
   }
 
@@ -85,6 +105,7 @@ export class GameEngine {
 
     this._unsubscribeState = this.stateManager.subscribe((nextState) => {
       this.uiManager.applyGameState(nextState);
+      this._syncMusicForState(nextState);
     });
 
     this.stateManager.transition(GameState.LOADING);
@@ -99,7 +120,7 @@ export class GameEngine {
     this.inputManager.setCallbacks({
       onUserInteract: () => {
         this.audioManager.unlock();
-        this.audioManager.startAmbience();
+        this._syncMusicForState(this.stateManager.state);
       },
       onToggleCamera: () => this.toggleCamera(),
       onPauseRequested: () => this.pause(),
@@ -110,15 +131,36 @@ export class GameEngine {
       onUseShield: () => this.playerController?.startHeal('SHIELD'),
     });
 
+    this._bindStageDragPreview();
+    this._bindNetworkHandlers();
+
     this.uiManager.bindActions({
       onUiClick: () => {
         this.audioManager.unlock();
-        this.audioManager.startAmbience();
+        this._syncMusicForState(this.stateManager.state);
         this.audioManager.playUiClick();
       },
-      onEnterLobby: () => this.enterLobby(),
-      onLaunchNow: () => this.launchFromLobby(),
-      onCancelLobby: () => this.returnToMainMenu(),
+      onOpenPlayMenu: () => this._openModeScreen(GameState.PLAY_MENU),
+      onOpenModeSelection: () => this._openModeScreen(GameState.MODE_SELECTION),
+      onBackToMenu: () => this.returnToMainMenu(),
+      onResetMenuView: () => {
+        this.lobbyStage?.rotateHero(-0.35);
+      },
+      onProfileChanged: () => {
+        this._refreshLobbyVisuals();
+        if (this.netClient.connected && this.netClient.roomState) {
+          this.netClient.selectCharacter(this.profileStore.data.selectedCharacter);
+        }
+      },
+      onLaunchSelectedMode: (mode) => this.launchMode(mode),
+      onCreateCustomRoom: () => this._createOnlineRoom('CUSTOM'),
+      onJoinCustomRoom: (code) => this._joinOnlineRoom(code),
+      onToggleReady: () => this._toggleLobbyReady(),
+      onSelectTeam: (teamId) => this.netClient.selectTeam(teamId),
+      onStartLobbyMatch: () => this._startFromLobby(),
+      onLeaveLobby: () => this.leaveLobby(),
+      onCopyInvite: () => this._copyInviteCode(),
+      onCancelMatchmaking: () => this.cancelMatchmaking(),
       onResume: () => this.resume(),
       onRestart: () => this.restartMatch(),
       onPlayAgain: () => this.restartMatch(),
@@ -140,21 +182,170 @@ export class GameEngine {
     this.physicsManager = new PhysicsManager();
     await this.physicsManager.initialize();
 
+    this.lobbyStage = new LobbyStage(this.sceneManager);
     this.lootManager = new LootManager(this.sceneManager);
     this.safeZoneManager = new SafeZoneManager(this.sceneManager);
     this.effectsManager = new CombatEffectsManager(this.sceneManager);
+    this.trainingTargets = new TrainingTargets(this.sceneManager, this.physicsManager);
     this.botManager = new BotManager(this.sceneManager, this.physicsManager);
 
     this._unsubscribeFixed = this.physicsManager.onFixedStep((fixedDt) => {
       this._onFixedStep(fixedDt);
     });
 
-    this.uiManager.setLoadingProgress(75, 'Building VEYRON ISLAND...');
-    this._buildPreviewWorld();
+    this.uiManager.setLoadingProgress(75, 'Building VEYRON ISLAND & 3D Lobby...');
+    this._buildLobbyShowcaseWorld();
 
     this.uiManager.setLoadingProgress(100, 'Ready');
     this.stateManager.transition(GameState.MAIN_MENU);
     this._startLoop();
+
+    // Non-blocking connection probe if backend exists on same origin / configured URL
+    this._probeOnlineAvailability();
+  }
+
+  async _probeOnlineAvailability() {
+    try {
+      const base = this.netClient.resolveServerUrl(this.quality.settings.serverUrl);
+      const res = await fetch(`${base}/api/health`, { method: 'GET' });
+      this.uiManager.setConnectionPill(res.ok, res.ok ? 'SERVER READY' : 'OFFLINE');
+    } catch {
+      this.uiManager.setConnectionPill(false, 'OFFLINE');
+    }
+  }
+
+  _syncMusicForState(state) {
+    if (
+      state === GameState.MAIN_MENU ||
+      state === GameState.PLAY_MENU ||
+      state === GameState.MODE_SELECTION
+    ) {
+      this.audioManager.setMusicTrack('MENU');
+    } else if (state === GameState.LOBBY || state === GameState.MATCHMAKING) {
+      this.audioManager.setMusicTrack('LOBBY');
+    } else if (
+      state === GameState.WAITING_AREA ||
+      state === GameState.COUNTDOWN ||
+      state === GameState.DEPLOYMENT ||
+      state === GameState.PLAYING
+    ) {
+      this.audioManager.setMusicTrack('GAMEPLAY');
+    } else if (state === GameState.PAUSED || state === GameState.RESULTS) {
+      this.audioManager.setMusicTrack('NONE');
+    }
+  }
+
+  _bindStageDragPreview() {
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.stateManager.isSimulating()) return;
+      this._stageDragging = true;
+      this._stageLastX = e.clientX;
+      this.audioManager.unlock();
+      this._syncMusicForState(this.stateManager.state);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!this._stageDragging || this.stateManager.isSimulating()) return;
+      const dx = e.clientX - this._stageLastX;
+      this._stageLastX = e.clientX;
+      this.lobbyStage?.rotateHero(dx * 0.01);
+    });
+    const endDrag = () => {
+      this._stageDragging = false;
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+  }
+
+  _bindNetworkHandlers() {
+    this.netClient.setHandlers({
+      onConnectionChanged: ({ connected, connecting, error }) => {
+        this.uiManager.setConnectionPill(connected, connecting ? 'CONNECTING' : connected ? 'ONLINE' : 'OFFLINE');
+        if (error && this.stateManager.is(GameState.MATCHMAKING)) {
+          this.uiManager.updateMatchmakingUI({
+            mode: this.activeMode,
+            playersFound: 0,
+            status: 'DISCONNECTED',
+            error,
+          });
+        }
+      },
+      onRoomState: (room) => {
+        if (!this.isOnlineMatch) return;
+        this._syncOnlineRoomUI(room);
+      },
+      onMatchmakingStatus: (status) => {
+        this.uiManager.updateMatchmakingUI({
+          mode: this.activeMode,
+          playersFound: status.playersFound || 1,
+          status: status.status || 'SEARCHING',
+        });
+      },
+      onMatchPhase: (payload) => {
+        if (!this.isOnlineMatch) return;
+        this._handleOnlinePhaseEvent(payload);
+      },
+      onRemotePlayerState: (payload) => {
+        const remote = this.remotePlayers.get(payload.playerId);
+        if (remote) {
+          remote.applyNetworkState(payload);
+        }
+      },
+      onRemoteFire: (payload) => {
+        const remote = this.remotePlayers.get(payload.playerId);
+        if (remote && payload.start && payload.end && this.effectsManager) {
+          this._remoteMuzzle.set(payload.start.x, payload.start.y, payload.start.z);
+          this._hitPoint.set(payload.end.x, payload.end.y, payload.end.z);
+          this.effectsManager.spawnTracer(this._remoteMuzzle, this._hitPoint);
+          if (this.playerController) {
+            const dist = remote.position.distanceTo(this.playerController.position);
+            this.audioManager.playWeaponFire(payload.weaponId, Math.max(0, 1 - dist / 90) * 0.7);
+          }
+        }
+      },
+      onCombatEvent: (ev) => {
+        if (!this.isOnlineMatch || !this.playerController) return;
+        const myId = this.profileStore.data.playerId;
+
+        if (ev.targetId === myId) {
+          this.playerController.health = ev.targetHealth;
+          this.playerController.shield = ev.targetShield;
+          this.uiManager.triggerDamageFlash();
+          if (ev.shieldBroken) this.audioManager.playShieldBreak();
+          if (ev.eliminated) {
+            this.playerController.alive = false;
+          }
+        }
+
+        if (ev.shooterId === myId) {
+          this.playerController.damageDealt += ev.damage;
+          this.uiManager.triggerHitmarker(ev.isHeadshot);
+          this.audioManager.playHitmarker(ev.isHeadshot);
+          if (ev.eliminated) {
+            this.playerController.kills += 1;
+            this.audioManager.playElimination();
+            this.uiManager.showEliminationToast(ev.targetName);
+          }
+        }
+
+        if (ev.eliminated) {
+          this.uiManager.addKillFeed(ev.shooterName, ev.targetName, ev.weaponId);
+          const remoteVictim = this.remotePlayers.get(ev.targetId);
+          if (remoteVictim) {
+            remoteVictim.alive = false;
+          }
+        }
+      },
+      onMatchResults: (res) => {
+        if (!this.isOnlineMatch) return;
+        const myId = this.profileStore.data.playerId;
+        const me = res.standings?.find((s) => s.playerId === myId);
+        const isVictory = Boolean(me?.isWinner);
+        this._finishMatch(isVictory, isVictory ? 1 : Math.max(2, res.standings?.length || 2), res.survivalSec);
+      },
+      onError: (msg) => {
+        this.uiManager.setLobbyFeedback(msg);
+      },
+    });
   }
 
   _applySettings(updated) {
@@ -176,10 +367,13 @@ export class GameEngine {
       this.cameraManager.setTpsDistance(updated.tpsDistance);
     }
     this.audioManager.setVolume(updated.masterVolume);
+    this.audioManager.setMusicVolume(updated.musicVolume ?? 0.55);
+    this.audioManager.setSfxVolume(updated.sfxVolume ?? 0.85);
     this.audioManager.setMuted(updated.muted);
+    this._probeOnlineAvailability();
   }
 
-  _buildPreviewWorld() {
+  _buildLobbyShowcaseWorld() {
     this._disposeMatchWorld();
     this.environmentManager = new EnvironmentManager(
       this.sceneManager,
@@ -187,10 +381,49 @@ export class GameEngine {
       this.quality
     );
     this.environmentManager.build();
+    this.lobbyStage.build();
     this.uiManager.minimap.bakeTerrain();
+    this._refreshLobbyVisuals();
   }
 
-  _buildFullMatchWorld() {
+  _refreshLobbyVisuals() {
+    if (!this.lobbyStage) return;
+    if (this.isOnlineMatch && this.netClient.roomState) {
+      const slots = this.netClient.roomState.slots || [];
+      this.lobbyStage.setRoster(slots, this.profileStore.data.playerId);
+      this.uiManager.renderLobbyRoom(this.netClient.roomState, this.profileStore.data.playerId, true);
+    } else {
+      const offlineRoom = {
+        mode: this.activeMode,
+        map: 'VEYRON_ISLAND',
+        ownerPlayerId: this.profileStore.data.playerId,
+        slots: [
+          {
+            slotIndex: 0,
+            playerId: this.profileStore.data.playerId,
+            username: this.profileStore.data.username,
+            level: this.profileStore.data.level,
+            skinId: this.profileStore.data.selectedCharacter,
+            teamId: 0,
+            ready: this._offlineReady,
+            connected: true,
+            isHost: true,
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      };
+      this.lobbyStage.setRoster(offlineRoom.slots, this.profileStore.data.playerId);
+      this.uiManager.renderLobbyRoom(offlineRoom, this.profileStore.data.playerId, false);
+    }
+  }
+
+  _buildPlayableWorld({ isWaiting = false, isTraining = false, deployFromSky = false } = {}) {
     this._disposeMatchWorld();
 
     this.environmentManager = new EnvironmentManager(
@@ -199,39 +432,62 @@ export class GameEngine {
       this.quality
     );
     this.environmentManager.build();
-
-    this.lootManager.init(Date.now() & 0xffffff);
     this.safeZoneManager.init();
     this.effectsManager.init();
     this.uiManager.minimap.bakeTerrain();
     this.uiManager.clearKillFeed();
 
+    if (isTraining) {
+      this.trainingTargets.init();
+      this.lootManager.init(2026);
+    } else if (!isWaiting) {
+      this.lootManager.init(Date.now() & 0xffffff);
+    }
+
     this.playerController = new PlayerController(this.sceneManager, this.physicsManager);
+    this.playerController.callsign = this.profileStore.data.username;
     this.playerController.setFirstPerson(this.cameraManager.mode === 'FPS');
 
-    const dropAngle = Math.random() * Math.PI * 2;
-    const dropR = 14 + Math.random() * 24;
-    this.playerController.spawn(
-      Math.cos(dropAngle) * dropR,
-      Math.sin(dropAngle) * dropR,
-      { deployFromSky: true, altitude: 68 }
-    );
+    const skinId = this.profileStore.data.selectedCharacter;
+    if (isWaiting || isTraining) {
+      this.playerController.spawn(14, 14, { deployFromSky: false, skinId });
+      if (isTraining) {
+        const pref = this.profileStore.data.preferredWeapon || 'AR';
+        this.playerController.slots[0] = createWeaponInstance(pref);
+        this.playerController.slots[1] = createWeaponInstance(pref === 'SNIPER' ? 'AR' : 'SNIPER');
+      }
+    } else {
+      const dropAngle = Math.random() * Math.PI * 2;
+      const dropR = 14 + Math.random() * 24;
+      this.playerController.spawn(Math.cos(dropAngle) * dropR, Math.sin(dropAngle) * dropR, {
+        deployFromSky,
+        altitude: 68,
+        skinId,
+      });
+    }
 
-    // Spawn 7 AI opponents only at MATCH_START
-    this.botManager.spawnBots(7);
+    // Bots ONLY spawn in OFFLINE_SOLO real match start (never in lobby, waiting area, training, or online)
+    if (!this.isOnlineMatch && !isTraining && !isWaiting && this.activeMode === 'OFFLINE_SOLO') {
+      this.botManager.spawnBots(7);
+    }
+
+    // Spawn remote players in online match
+    if (this.isOnlineMatch && this.netClient.roomState) {
+      this._spawnRemotePlayersFromRoom(this.netClient.roomState);
+    }
 
     this._matchElapsed = 0;
     this._zoneTickAccumulator = 0;
     this._nearbyLoot = null;
 
     this.cameraManager.yaw = 0;
-    this.cameraManager.pitch = -0.32;
+    this.cameraManager.pitch = isWaiting ? -0.15 : -0.32;
     this.cameraManager.update(
       0.016,
       this.playerController.position,
       this.physicsManager,
       this.playerController.collider,
-      { isDeploying: true }
+      { isDeploying: this.playerController.isDeploying }
     );
     this.sceneManager.updateSunTarget(
       this.playerController.position.x,
@@ -239,8 +495,32 @@ export class GameEngine {
     );
   }
 
+  _spawnRemotePlayersFromRoom(room) {
+    this._disposeRemotePlayers();
+    const myId = this.profileStore.data.playerId;
+    const me = room.slots.find((s) => s && s.playerId === myId);
+    const myTeam = me?.teamId ?? 0;
+
+    for (const slot of room.slots) {
+      if (!slot || slot.playerId === myId) continue;
+      const isMate = (room.mode === 'DUO' || room.mode === 'SQUAD') && slot.teamId === myTeam;
+      const remote = new RemotePlayer(slot, this.sceneManager, isMate);
+      this.remotePlayers.set(slot.playerId, remote);
+    }
+  }
+
+  _disposeRemotePlayers() {
+    for (const rp of this.remotePlayers.values()) {
+      rp.dispose();
+    }
+    this.remotePlayers.clear();
+  }
+
   _disposeMatchWorld() {
+    this.lobbyStage?.dispose();
+    this._disposeRemotePlayers();
     this.botManager?.dispose();
+    this.trainingTargets?.dispose();
     this.playerController?.dispose();
     this.playerController = null;
     this.lootManager?.dispose();
@@ -253,29 +533,240 @@ export class GameEngine {
     this.physicsManager?.resetWorld();
   }
 
-  enterLobby() {
-    this.audioManager.unlock();
-    if (!this.stateManager.is(GameState.MAIN_MENU)) return;
-    this.uiManager.populateLobbyRoster(BOT_CALLSIGNS);
-    this.stateManager.transition(GameState.LOBBY);
-    this.stateManager.transition(GameState.COUNTDOWN);
-    this._countdownTimer = 3.0;
-    this._lastCountdownSec = 4;
+  _openModeScreen(targetState) {
+    if (
+      this.stateManager.is(GameState.MAIN_MENU) ||
+      this.stateManager.is(GameState.PLAY_MENU) ||
+      this.stateManager.is(GameState.MODE_SELECTION)
+    ) {
+      this.stateManager.transition(targetState);
+    }
   }
 
-  launchFromLobby() {
-    if (
-      !this.stateManager.is(GameState.LOBBY) &&
-      !this.stateManager.is(GameState.COUNTDOWN)
-    ) {
+  async launchMode(mode) {
+    this.activeMode = mode || this.uiManager.selectedMode || 'OFFLINE_SOLO';
+    this.uiManager.setModeError('');
+    this.uiManager.setLobbyFeedback('');
+
+    if (this.activeMode === 'OFFLINE_SOLO' || this.activeMode === 'TRAINING_GROUND') {
+      this.isOnlineMatch = false;
+      this._offlineReady = true;
+      this._refreshLobbyVisuals();
+      this.stateManager.transition(GameState.LOBBY);
       return;
     }
-    this._startBattleRoyaleMatch();
+
+    if (this.activeMode === 'CUSTOM_ROOM') {
+      await this._createOnlineRoom('CUSTOM');
+      return;
+    }
+
+    const netMode =
+      this.activeMode === 'ONLINE_DUO'
+        ? 'DUO'
+        : this.activeMode === 'ONLINE_SQUAD'
+          ? 'SQUAD'
+          : 'SOLO';
+
+    this.isOnlineMatch = true;
+    this.stateManager.transition(GameState.MATCHMAKING);
+    this.uiManager.updateMatchmakingUI({
+      mode: this.activeMode,
+      playersFound: 0,
+      status: 'CONNECTING TO SERVER...',
+    });
+
+    const conn = await this.netClient.connect(this.quality.settings.serverUrl, this.profileStore.data);
+    if (!conn.ok) {
+      this.uiManager.updateMatchmakingUI({
+        mode: this.activeMode,
+        playersFound: 0,
+        status: 'CONNECTION FAILED',
+        error: conn.error,
+      });
+      return;
+    }
+
+    const mmRes = await this.netClient.joinMatchmaking({
+      mode: netMode,
+      map: 'VEYRON_ISLAND',
+      playerId: this.profileStore.data.playerId,
+      username: this.profileStore.data.username,
+      level: this.profileStore.data.level,
+      skinId: this.profileStore.data.selectedCharacter,
+    });
+
+    if (!mmRes.ok) {
+      this.uiManager.updateMatchmakingUI({
+        mode: this.activeMode,
+        playersFound: 0,
+        status: 'ERROR',
+        error: mmRes.error,
+      });
+      return;
+    }
+
+    if (this.stateManager.is(GameState.MATCHMAKING) && mmRes.room) {
+      this.stateManager.transition(GameState.LOBBY);
+      this._syncOnlineRoomUI(mmRes.room);
+    }
   }
 
-  _startBattleRoyaleMatch() {
+  async _createOnlineRoom(mode = 'CUSTOM') {
+    this.uiManager.setModeError('Connecting to server...');
+    const conn = await this.netClient.connect(this.quality.settings.serverUrl, this.profileStore.data);
+    if (!conn.ok) {
+      this.uiManager.setModeError(conn.error);
+      return;
+    }
+
+    this.isOnlineMatch = true;
+    const res = await this.netClient.createRoom({
+      mode,
+      map: 'VEYRON_ISLAND',
+      isPrivate: true,
+      playerId: this.profileStore.data.playerId,
+      username: this.profileStore.data.username,
+      level: this.profileStore.data.level,
+      skinId: this.profileStore.data.selectedCharacter,
+    });
+
+    if (!res.ok) {
+      this.uiManager.setModeError(res.error);
+      return;
+    }
+
+    this.uiManager.setModeError('');
+    this.stateManager.transition(GameState.LOBBY);
+    this._syncOnlineRoomUI(res.room);
+  }
+
+  async _joinOnlineRoom(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) {
+      this.uiManager.setModeError('Enter a valid room code first.');
+      return;
+    }
+    this.uiManager.setModeError('Joining room...');
+    const conn = await this.netClient.connect(this.quality.settings.serverUrl, this.profileStore.data);
+    if (!conn.ok) {
+      this.uiManager.setModeError(conn.error);
+      return;
+    }
+
+    this.isOnlineMatch = true;
+    const res = await this.netClient.joinRoom({
+      roomCode: code,
+      playerId: this.profileStore.data.playerId,
+      username: this.profileStore.data.username,
+      level: this.profileStore.data.level,
+      skinId: this.profileStore.data.selectedCharacter,
+    });
+
+    if (!res.ok) {
+      this.uiManager.setModeError(res.error);
+      return;
+    }
+
+    this.uiManager.setModeError('');
+    this.stateManager.transition(GameState.LOBBY);
+    this._syncOnlineRoomUI(res.room);
+  }
+
+  _syncOnlineRoomUI(room) {
+    if (!room) return;
+    this.lobbyStage?.setRoster(room.slots, this.profileStore.data.playerId);
+    this.uiManager.renderLobbyRoom(room, this.profileStore.data.playerId, true);
+  }
+
+  async _toggleLobbyReady() {
+    if (!this.isOnlineMatch) {
+      this._offlineReady = !this._offlineReady;
+      this._refreshLobbyVisuals();
+      return;
+    }
+    const me = this.netClient.roomState?.slots?.find(
+      (s) => s && s.playerId === this.profileStore.data.playerId
+    );
+    const res = await this.netClient.setReady(!me?.ready);
+    if (!res.ok) {
+      this.uiManager.setLobbyFeedback(res.error);
+    }
+  }
+
+  async _startFromLobby() {
+    if (!this.stateManager.is(GameState.LOBBY)) return;
+    this.uiManager.setLobbyFeedback('');
+
+    if (!this.isOnlineMatch) {
+      if (!this._offlineReady) {
+        this.uiManager.setLobbyFeedback('Press READY before starting match.');
+        return;
+      }
+      this.stateManager.transition(GameState.MATCH_PREPARATION);
+      this._startOfflineWaitingArea();
+      return;
+    }
+
+    const res = await this.netClient.startMatch();
+    if (!res.ok) {
+      this.uiManager.setLobbyFeedback(res.error);
+    }
+  }
+
+  _startOfflineWaitingArea() {
+    const isTraining = this.activeMode === 'TRAINING_GROUND';
+    if (isTraining) {
+      this.stateManager.transition(GameState.MATCH_START);
+      this._buildPlayableWorld({ isWaiting: false, isTraining: true, deployFromSky: false });
+      this.stateManager.transition(GameState.PLAYING);
+      this.inputManager.setEnabled(true);
+      if (!this.quality.isTouchDevice) this.inputManager.requestPointerLock();
+      return;
+    }
+
+    this._buildPlayableWorld({ isWaiting: true, isTraining: false, deployFromSky: false });
+    this._phaseCountdown = 2.5;
+    this._lastCountdownSec = 3;
+    this.stateManager.transition(GameState.WAITING_AREA);
+    this.inputManager.setEnabled(true);
+  }
+
+  _handleOnlinePhaseEvent(payload) {
+    const { phase, room } = payload;
+    if (phase === 'MATCH_PREPARATION') {
+      if (this.stateManager.is(GameState.LOBBY)) {
+        this.stateManager.transition(GameState.MATCH_PREPARATION);
+      }
+    } else if (phase === 'WAITING_AREA') {
+      this._buildPlayableWorld({ isWaiting: true, isTraining: false, deployFromSky: false });
+      this._phaseCountdown = payload.countdownSec || 4;
+      this.stateManager.transition(GameState.WAITING_AREA);
+      this.inputManager.setEnabled(true);
+    } else if (phase === 'COUNTDOWN') {
+      this._phaseCountdown = payload.countdownSec || 3;
+      this._lastCountdownSec = 4;
+      if (this.stateManager.canTransition(GameState.COUNTDOWN)) {
+        this.stateManager.transition(GameState.COUNTDOWN);
+      }
+    } else if (phase === 'PLAYING') {
+      if (room) this.netClient.roomState = room;
+      if (this.stateManager.canTransition(GameState.MATCH_START)) {
+        this.stateManager.transition(GameState.MATCH_START);
+      }
+      this._buildPlayableWorld({ isWaiting: false, isTraining: false, deployFromSky: true });
+      this.audioManager.playCountdownBeep(true);
+      this.stateManager.transition(GameState.DEPLOYMENT);
+      this.inputManager.setEnabled(true);
+      if (!this.quality.isTouchDevice) {
+        this.inputManager.requestPointerLock();
+      }
+    }
+  }
+
+  _startOfflineBattleRoyaleDrop() {
     this.stateManager.transition(GameState.MATCH_START);
-    this._buildFullMatchWorld();
+    this._buildPlayableWorld({ isWaiting: false, isTraining: false, deployFromSky: true });
     this.audioManager.playCountdownBeep(true);
 
     this.stateManager.transition(GameState.DEPLOYMENT);
@@ -285,14 +776,37 @@ export class GameEngine {
     }
   }
 
+  async cancelMatchmaking() {
+    await this.netClient.cancelMatchmaking();
+    this.isOnlineMatch = false;
+    this._buildLobbyShowcaseWorld();
+    this.stateManager.transition(GameState.MODE_SELECTION);
+  }
+
+  async leaveLobby() {
+    if (this.isOnlineMatch) {
+      await this.netClient.leaveRoom();
+      this.isOnlineMatch = false;
+    }
+    this._buildLobbyShowcaseWorld();
+    this.stateManager.transition(GameState.MAIN_MENU);
+  }
+
+  _copyInviteCode() {
+    const code = this.netClient.roomState?.roomCode;
+    if (!code) return;
+    navigator.clipboard?.writeText(code).catch(() => {});
+    this.uiManager.setLobbyFeedback(`Room code "${code}" ready to share!`);
+  }
+
   pause() {
     if (
       !this.stateManager.is(GameState.PLAYING) &&
-      !this.stateManager.is(GameState.DEPLOYMENT)
+      !this.stateManager.is(GameState.DEPLOYMENT) &&
+      !this.stateManager.is(GameState.WAITING_AREA)
     ) {
       return;
     }
-    this._stateBeforePause = this.stateManager.state;
     this.inputManager.setEnabled(false);
     this.inputManager.exitPointerLock();
     this.stateManager.transition(GameState.PAUSED);
@@ -300,8 +814,7 @@ export class GameEngine {
 
   resume() {
     if (!this.stateManager.is(GameState.PAUSED)) return;
-    const resumeState =
-      this.playerController?.isDeploying ? GameState.DEPLOYMENT : GameState.PLAYING;
+    const resumeState = this.playerController?.isDeploying ? GameState.DEPLOYMENT : GameState.PLAYING;
     this.stateManager.transition(resumeState);
     this.inputManager.setEnabled(true);
     if (!this.quality.isTouchDevice) {
@@ -311,23 +824,33 @@ export class GameEngine {
 
   restartMatch() {
     const cur = this.stateManager.state;
-    if (
-      cur !== GameState.PAUSED &&
-      cur !== GameState.PLAYING &&
-      cur !== GameState.RESULTS
-    ) {
+    if (cur !== GameState.PAUSED && cur !== GameState.PLAYING && cur !== GameState.RESULTS) {
       return;
     }
-
+    if (this.isOnlineMatch) {
+      this.returnToMainMenu();
+      return;
+    }
     this.inputManager.setEnabled(false);
     this.inputManager.exitPointerLock();
-    this._startBattleRoyaleMatch();
+    if (this.activeMode === 'TRAINING_GROUND') {
+      this.stateManager.transition(GameState.MATCH_START);
+      this._buildPlayableWorld({ isWaiting: false, isTraining: true, deployFromSky: false });
+      this.stateManager.transition(GameState.PLAYING);
+      this.inputManager.setEnabled(true);
+    } else {
+      this._startOfflineBattleRoyaleDrop();
+    }
   }
 
   returnToMainMenu() {
     this.inputManager.setEnabled(false);
     this.inputManager.exitPointerLock();
-    this._buildPreviewWorld();
+    if (this.isOnlineMatch) {
+      this.netClient.leaveRoom();
+      this.isOnlineMatch = false;
+    }
+    this._buildLobbyShowcaseWorld();
     this.stateManager.transition(GameState.MAIN_MENU);
   }
 
@@ -368,23 +891,25 @@ export class GameEngine {
       );
     }
 
-    // Combatants list for bot awareness (reused without per-step allocation)
-    this._combatants.length = 0;
-    this._combatants.push(this.playerController);
-    for (let i = 0; i < this.botManager.bots.length; i += 1) {
-      this._combatants.push(this.botManager.bots[i]);
+    if (!this.isOnlineMatch && this.stateManager.is(GameState.PLAYING) && this.activeMode === 'OFFLINE_SOLO') {
+      this._combatants.length = 0;
+      this._combatants.push(this.playerController);
+      for (let i = 0; i < this.botManager.bots.length; i += 1) {
+        this._combatants.push(this.botManager.bots[i]);
+      }
+      this.botManager.fixedUpdate(fixedDt, {
+        safeZone: this.safeZoneManager,
+        lootManager: this.lootManager,
+        combatants: this._combatants,
+        onFireWeapon: (bot, target) => this._handleBotFire(bot, target),
+      });
     }
-    this.botManager.fixedUpdate(fixedDt, {
-      safeZone: this.safeZoneManager,
-      lootManager: this.lootManager,
-      combatants: this._combatants,
-      onFireWeapon: (bot, target) => this._handleBotFire(bot, target),
-    });
   }
 
   _handlePlayerCombat(dt) {
     const player = this.playerController;
     if (!player || !player.alive || player.isDeploying) return;
+    if (this.stateManager.is(GameState.WAITING_AREA) || this.stateManager.is(GameState.COUNTDOWN)) return;
 
     if (this.inputManager.consumeReload()) {
       if (player.startReload()) {
@@ -392,7 +917,6 @@ export class GameEngine {
       }
     }
 
-    // Loot proximity & auto-loot
     this._nearbyLoot = this.lootManager.findNearestPickup(player.position, 2.5);
     if (this._nearbyLoot) {
       const autoEligible =
@@ -409,7 +933,6 @@ export class GameEngine {
       this.inputManager.consumeInteract();
     }
 
-    // Firing
     const weapon = player.activeWeapon;
     if (!weapon) return;
     const def = WeaponDefs[weapon.id];
@@ -429,7 +952,9 @@ export class GameEngine {
         return;
       }
 
-      weapon.mag -= 1;
+      if (this.activeMode !== 'TRAINING_GROUND') {
+        weapon.mag -= 1;
+      }
       player.fireCooldown = 1 / def.fireRate;
       player.shotsFired += 1;
       player.triggerRecoilVisual();
@@ -447,7 +972,6 @@ export class GameEngine {
     if (picked) {
       const accepted = this.playerController.collectPickup(picked, this.audioManager);
       if (!accepted) {
-        // Re-drop if inventory full
         this.lootManager.spawnPickup(picked.type, picked.x, picked.z, picked.weaponId, picked.y);
       }
     }
@@ -457,6 +981,25 @@ export class GameEngine {
     if (this._nearbyLoot) {
       this._collectLootForPlayer(this._nearbyLoot);
     }
+  }
+
+  _findHitRemotePlayer(rayOrigin, rayDir, maxDist) {
+    let best = null;
+    let bestDist = maxDist;
+    for (const remote of this.remotePlayers.values()) {
+      if (!remote.alive) continue;
+      const dx = remote.position.x - rayOrigin.x;
+      const dy = remote.position.y + 1.05 - rayOrigin.y;
+      const dz = remote.position.z - rayOrigin.z;
+      const proj = dx * rayDir.x + dy * rayDir.y + dz * rayDir.z;
+      if (proj < 0 || proj > bestDist) continue;
+      const perpSq = dx * dx + dy * dy + dz * dz - proj * proj;
+      if (perpSq <= 0.48 * 0.48) {
+        best = { remote, dist: proj };
+        bestDist = proj;
+      }
+    }
+    return best;
   }
 
   _fireRaycastShots(player, def) {
@@ -481,12 +1024,56 @@ export class GameEngine {
         def.range,
         player.collider
       );
+      const envDist = hit ? hit.timeOfImpact : def.range;
+
+      // Online Remote Player check
+      if (this.isOnlineMatch) {
+        const remoteHit = this._findHitRemotePlayer(this._aimOrigin, this._aimDir, envDist);
+        if (remoteHit) {
+          this._hitPoint.copy(this._aimOrigin).addScaledVector(this._aimDir, remoteHit.dist);
+          this.effectsManager.spawnTracer(this._muzzlePos, this._hitPoint);
+          this.effectsManager.spawnImpact(this._hitPoint, 0xef4444, 4);
+          const isHead = this._hitPoint.y - remoteHit.remote.position.y >= 1.38;
+          this.netClient.sendWeaponFire({
+            weaponId: def.id,
+            targetPlayerId: remoteHit.remote.playerId,
+            isHeadshot: isHead,
+            start: { x: this._muzzlePos.x, y: this._muzzlePos.y, z: this._muzzlePos.z },
+            end: { x: this._hitPoint.x, y: this._hitPoint.y, z: this._hitPoint.z },
+          });
+          continue;
+        }
+      }
 
       if (hit) {
-        this._hitPoint
-          .copy(this._aimOrigin)
-          .addScaledVector(this._aimDir, hit.timeOfImpact);
+        this._hitPoint.copy(this._aimOrigin).addScaledVector(this._aimDir, hit.timeOfImpact);
         this.effectsManager.spawnTracer(this._muzzlePos, this._hitPoint);
+
+        if (this.isOnlineMatch) {
+          this.effectsManager.spawnImpact(this._hitPoint, 0xd1d5db, 3);
+          this.netClient.sendWeaponFire({
+            weaponId: def.id,
+            start: { x: this._muzzlePos.x, y: this._muzzlePos.y, z: this._muzzlePos.z },
+            end: { x: this._hitPoint.x, y: this._hitPoint.y, z: this._hitPoint.z },
+          });
+          continue;
+        }
+
+        // Training Target check
+        if (this.activeMode === 'TRAINING_GROUND') {
+          const tHit = this.trainingTargets.getTargetByColliderHandle(hit.collider.handle);
+          if (tHit) {
+            const res = this.trainingTargets.hitTarget(tHit, def.damage);
+            this.effectsManager.spawnImpact(this._hitPoint, 0xfbbf24, 5);
+            this.uiManager.triggerHitmarker(res.knocked);
+            this.audioManager.playHitmarker(res.knocked);
+            if (res.knocked) {
+              player.kills += 1;
+              this.uiManager.showEliminationToast(tHit.callsign);
+            }
+            continue;
+          }
+        }
 
         const hitBot = this.botManager.getBotByColliderHandle(hit.collider.handle);
         if (hitBot && hitBot.alive) {
@@ -508,9 +1095,7 @@ export class GameEngine {
           this.effectsManager.spawnImpact(this._hitPoint, 0xd1d5db, 3);
         }
       } else {
-        this._hitPoint
-          .copy(this._aimOrigin)
-          .addScaledVector(this._aimDir, Math.min(80, def.range));
+        this._hitPoint.copy(this._aimOrigin).addScaledVector(this._aimDir, Math.min(80, def.range));
         this.effectsManager.spawnTracer(this._muzzlePos, this._hitPoint);
       }
     }
@@ -534,7 +1119,6 @@ export class GameEngine {
     const tz = target.position.z - originZ;
     const len = Math.max(0.1, Math.hypot(tx, ty, tz));
 
-    // AI spread for fair firefight feel
     const aiSpread = 0.065;
     const dx = tx / len + (Math.random() - 0.5) * aiSpread;
     const dy = ty / len + (Math.random() - 0.5) * aiSpread * 0.6;
@@ -604,6 +1188,7 @@ export class GameEngine {
   }
 
   _processZoneDamage(dt) {
+    if (this.activeMode === 'TRAINING_GROUND') return;
     this._zoneTickAccumulator += dt;
     if (this._zoneTickAccumulator < 1.0) return;
     this._zoneTickAccumulator -= 1.0;
@@ -611,6 +1196,7 @@ export class GameEngine {
     const dmg = this.safeZoneManager.damagePerSec;
 
     if (
+      !this.isOnlineMatch &&
       this.playerController?.alive &&
       !this.playerController.isDeploying &&
       !this.safeZoneManager.isInsideZone(this.playerController.position.x, this.playerController.position.z)
@@ -641,7 +1227,7 @@ export class GameEngine {
     }
   }
 
-  _finishMatch(isVictory, rank) {
+  _finishMatch(isVictory, rank, overrideSurvivalSec = null) {
     if (this.stateManager.is(GameState.RESULTS)) return;
     this.inputManager.setEnabled(false);
     this.inputManager.exitPointerLock();
@@ -650,13 +1236,23 @@ export class GameEngine {
       this.audioManager.playVictory();
     }
 
+    const kills = this.playerController?.kills || 0;
+    const survivalSec = overrideSurvivalSec ?? this._matchElapsed;
+    const reward = this.profileStore.recordMatchOutcome({ isVictory, kills, survivalSec });
+    this.uiManager.syncProfileHeader();
+
+    const totalPlayers = this.isOnlineMatch
+      ? Math.max(1, this.netClient.roomState?.playerCount || 1)
+      : OFFLINE_TOTAL_PLAYERS;
+
     this.uiManager.showResults({
       isVictory,
       rank,
-      totalPlayers: TOTAL_PARTICIPANTS,
-      kills: this.playerController?.kills || 0,
+      totalPlayers,
+      kills,
       damage: this.playerController?.damageDealt || 0,
-      survivalSec: this._matchElapsed,
+      survivalSec,
+      reward,
     });
     this.stateManager.transition(GameState.RESULTS);
   }
@@ -679,22 +1275,30 @@ export class GameEngine {
 
     this.cameraManager.setAspect(this.rendererManager.getAspect());
 
-    if (this.stateManager.is(GameState.COUNTDOWN)) {
-      this._countdownTimer -= dt;
-      const ceilSec = Math.ceil(this._countdownTimer);
+    if (!this.isOnlineMatch && this.stateManager.is(GameState.WAITING_AREA)) {
+      this._phaseCountdown -= dt;
+      if (this._phaseCountdown <= 0) {
+        this._phaseCountdown = 3.0;
+        this._lastCountdownSec = 4;
+        this.stateManager.transition(GameState.COUNTDOWN);
+      }
+    } else if (this.stateManager.is(GameState.COUNTDOWN)) {
+      this._phaseCountdown -= dt;
+      const ceilSec = Math.ceil(this._phaseCountdown);
       if (ceilSec < this._lastCountdownSec && ceilSec > 0) {
         this._lastCountdownSec = ceilSec;
         this.audioManager.playCountdownBeep(false);
       }
-      this.uiManager.setLobbyCountdown(this._countdownTimer);
-      if (this._countdownTimer <= 0) {
-        this._startBattleRoyaleMatch();
+      if (!this.isOnlineMatch && this._phaseCountdown <= 0) {
+        this._startOfflineBattleRoyaleDrop();
       }
     }
 
     if (this.stateManager.isSimulating() && this.playerController) {
       this._elapsedTime += dt;
-      this._matchElapsed += dt;
+      if (this.stateManager.is(GameState.PLAYING) || this.stateManager.is(GameState.DEPLOYMENT)) {
+        this._matchElapsed += dt;
+      }
 
       const look = this.inputManager.consumeLookDeltas();
       if (look.mouseX !== 0 || look.mouseY !== 0) {
@@ -707,22 +1311,44 @@ export class GameEngine {
       this.physicsManager.step(dt);
       this._handlePlayerCombat(dt);
 
-      this.safeZoneManager.update(dt);
-      this._processZoneDamage(dt);
+      if (this.stateManager.is(GameState.PLAYING) && this.activeMode !== 'TRAINING_GROUND') {
+        this.safeZoneManager.update(dt);
+        this._processZoneDamage(dt);
+      }
 
       this.lootManager.update(this._elapsedTime);
       this.effectsManager.update(dt);
+      this.trainingTargets?.update(dt);
       this.playerController.updateVisuals(dt, this.cameraManager.yaw);
-      this.botManager.updateVisuals(dt);
+
+      if (!this.isOnlineMatch) {
+        this.botManager.updateVisuals(dt);
+      } else {
+        for (const remote of this.remotePlayers.values()) {
+          remote.update(dt);
+        }
+        this.netClient.sendPlayerState(
+          {
+            x: this.playerController.position.x,
+            y: this.playerController.position.y,
+            z: this.playerController.position.z,
+            yaw: this.cameraManager.yaw,
+            isSprinting: this.playerController.isSprinting,
+            isDeploying: this.playerController.isDeploying,
+          },
+          nowMs
+        );
+      }
 
       const activeDef = this.playerController.activeWeapon
         ? WeaponDefs[this.playerController.activeWeapon.id]
         : null;
-      const targetFov = this.playerController.isAiming && activeDef
-        ? activeDef.adsFov
-        : this.playerController.isSprinting
-          ? 75
-          : 70;
+      const targetFov =
+        this.playerController.isAiming && activeDef
+          ? activeDef.adsFov
+          : this.playerController.isSprinting
+            ? 75
+            : 70;
 
       this.cameraManager.update(
         dt,
@@ -742,8 +1368,27 @@ export class GameEngine {
         this.playerController.position.z
       );
 
-      const aliveCount =
-        (this.playerController.alive ? 1 : 0) + this.botManager.getAliveCount();
+      let aliveCount = this.playerController.alive ? 1 : 0;
+      let totalPlayers = 1;
+      let teamLabel = '';
+
+      if (this.isOnlineMatch && this.netClient.roomState) {
+        const aliveRemote = [...this.remotePlayers.values()].filter((r) => r.alive).length;
+        aliveCount += aliveRemote;
+        totalPlayers = Math.max(1, this.netClient.roomState.playerCount || 1);
+        const me = this.netClient.roomState.slots?.find(
+          (s) => s && s.playerId === this.profileStore.data.playerId
+        );
+        if (
+          me &&
+          (this.netClient.roomState.mode === 'DUO' || this.netClient.roomState.mode === 'SQUAD')
+        ) {
+          teamLabel = `T${me.teamId + 1}`;
+        }
+      } else if (this.activeMode === 'OFFLINE_SOLO') {
+        aliveCount += this.botManager.getAliveCount();
+        totalPlayers = OFFLINE_TOTAL_PLAYERS;
+      }
 
       this.uiManager.minimap.render(
         dt,
@@ -756,26 +1401,26 @@ export class GameEngine {
         player: this.playerController,
         safeZone: this.safeZoneManager,
         aliveCount,
-        totalPlayers: TOTAL_PARTICIPANTS,
+        totalPlayers,
         nearbyLoot: this._nearbyLoot,
         nowMs,
+        matchElapsed: this._matchElapsed,
+        gameState: this.stateManager.state,
+        countdownSec: this._phaseCountdown,
+        teamLabel,
+        isTraining: this.activeMode === 'TRAINING_GROUND',
       });
     } else if (
       this.stateManager.is(GameState.MAIN_MENU) ||
+      this.stateManager.is(GameState.PLAY_MENU) ||
+      this.stateManager.is(GameState.MODE_SELECTION) ||
       this.stateManager.is(GameState.LOBBY) ||
-      this.stateManager.is(GameState.COUNTDOWN)
+      this.stateManager.is(GameState.MATCHMAKING)
     ) {
-      // Orbit camera cinematically over VEYRON ISLAND in menu without simulating gameplay
       this._elapsedTime += dt;
-      const orbitAngle = this._elapsedTime * 0.12;
-      this.cameraManager.camera.position.set(
-        Math.cos(orbitAngle) * 78,
-        38,
-        Math.sin(orbitAngle) * 78
-      );
-      this.cameraManager.camera.lookAt(0, 8, 0);
+      this.lobbyStage?.update(dt, this.cameraManager.camera);
       this.environmentManager?.update(this._elapsedTime);
-      this.sceneManager.updateSunTarget(0, 0);
+      this.sceneManager.updateSunTarget(14, 12);
     }
 
     this.rendererManager.render(this.sceneManager.scene, this.cameraManager.camera);
@@ -788,6 +1433,7 @@ export class GameEngine {
     }
     this._unsubscribeFixed?.();
     this._unsubscribeState?.();
+    this.netClient?.disconnect();
     this.inputManager?.dispose();
     this._disposeMatchWorld();
     this.physicsManager?.destroyWorld();

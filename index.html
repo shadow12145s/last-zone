@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#0b1017" />
-    <title>LAST ZONE V1.0 — Battle Royale</title>
+    <title>LAST ZONE V1.0 — 3D Battle Royale</title>
   </head>
   <body>
     <div id="app">
@@ -25,39 +25,183 @@
         </div>
       </div>
 
-      <!-- Main Menu Overlay -->
-      <div id="screen-menu" class="overlay-screen">
-        <div class="panel panel-menu">
-          <div class="brand-tag">V1.0.0 // 8-PLAYER BATTLE ROYALE</div>
-          <h1 class="brand-title">LAST ZONE</h1>
-          <p class="menu-subtitle">
-            Drop onto Veyron Island, scavenge weapons &amp; armor, outlast 7 AI contenders, and survive the shrinking zone.
-          </p>
-          <div class="menu-actions">
-            <button id="btn-play" class="btn btn-primary" type="button">PLAY SOLO BATTLE ROYALE</button>
-            <button id="btn-settings" class="btn btn-secondary" type="button">SETTINGS</button>
+      <!-- Main Menu Overlay (3D Character Stage Visible Behind) -->
+      <div id="screen-menu" class="stage-overlay">
+        <header class="stage-topbar">
+          <div class="brand-lockup">
+            <span class="brand-kicker">V1.0.0 // VEYRON ISLAND</span>
+            <h1 class="logo-wordmark">LAST ZONE</h1>
           </div>
-          <div class="controls-grid">
-            <div class="control-item"><span>WASD</span>Move</div>
-            <div class="control-item"><span>LMB / F</span>Fire</div>
-            <div class="control-item"><span>RMB / C</span>Aim</div>
-            <div class="control-item"><span>R / E</span>Reload / Loot</div>
-            <div class="control-item"><span>H / G</span>Med / Shield</div>
-            <div class="control-item"><span>V / ESC</span>Cam / Pause</div>
+
+          <div class="profile-cluster">
+            <button id="btn-profile-edit" class="profile-chip" type="button" title="Edit Callsign">
+              <span class="profile-name" id="menu-username">RAIDER-101</span>
+              <span class="profile-id" id="menu-player-id">ID: LZ-0000</span>
+            </button>
+            <div class="stat-pill">
+              <span class="stat-k">LVL</span>
+              <strong id="menu-level">1</strong>
+              <div class="xp-mini-track"><div id="menu-xp-bar" class="xp-mini-fill"></div></div>
+            </div>
+            <div class="stat-pill credits-pill">
+              <span class="stat-k">CR</span>
+              <strong id="menu-credits">300</strong>
+            </div>
+            <div id="net-status-pill" class="net-pill offline">OFFLINE</div>
+          </div>
+        </header>
+
+        <nav class="menu-rail" aria-label="Main Menu Navigation">
+          <button id="btn-play" class="btn btn-primary btn-hero" type="button">PLAY</button>
+          <button id="btn-game-modes" class="btn btn-secondary" type="button">GAME MODES</button>
+          <button id="btn-character" class="btn btn-secondary" type="button">CHARACTER</button>
+          <button id="btn-inventory" class="btn btn-secondary" type="button">INVENTORY</button>
+          <button id="btn-shop" class="btn btn-secondary" type="button">SHOP</button>
+          <button id="btn-events" class="btn btn-secondary" type="button">EVENTS</button>
+          <button id="btn-news" class="btn btn-secondary" type="button">NEWS</button>
+          <button id="btn-settings" class="btn btn-secondary" type="button">SETTINGS</button>
+          <button id="btn-menu-exit" class="btn btn-ghost" type="button">EXIT / RESET</button>
+        </nav>
+
+        <div class="stage-drag-hint">Drag background to rotate 3D character</div>
+
+        <div class="menu-selected-summary">
+          <div class="summary-line">MODE: <strong id="menu-selected-mode">OFFLINE SOLO</strong></div>
+          <div class="summary-line">OPERATOR: <strong id="menu-selected-skin">Vanguard Ops</strong></div>
+        </div>
+      </div>
+
+      <!-- Play / Game Mode Selection Screen -->
+      <div id="screen-modes" class="overlay-screen">
+        <div class="panel panel-wide">
+          <div class="panel-header-row">
+            <div>
+              <div class="brand-tag">DEPLOYMENT SELECT // VEYRON ISLAND</div>
+              <h2 class="section-title">GAME MODES</h2>
+            </div>
+            <button id="btn-modes-back" class="btn btn-ghost btn-sm" type="button">BACK</button>
+          </div>
+
+          <div id="mode-cards-grid" class="mode-grid">
+            <button class="mode-card active" data-mode="OFFLINE_SOLO" type="button">
+              <span class="mode-badge offline">OFFLINE</span>
+              <strong>SOLO BATTLE ROYALE</strong>
+              <small>1 Human vs 7 AI Opponents on Veyron Island. Zero internet needed.</small>
+            </button>
+            <button class="mode-card" data-mode="TRAINING_GROUND" type="button">
+              <span class="mode-badge offline">OFFLINE PRACTICE</span>
+              <strong>TRAINING GROUND</strong>
+              <small>Movement, camera switching &amp; shooting range targets without zone death.</small>
+            </button>
+            <button class="mode-card" data-mode="ONLINE_SOLO" type="button">
+              <span class="mode-badge online">ONLINE • MAX 8</span>
+              <strong>ONLINE SOLO</strong>
+              <small>Every player fights independently via authoritative Socket.IO server.</small>
+            </button>
+            <button class="mode-card" data-mode="ONLINE_DUO" type="button">
+              <span class="mode-badge online">ONLINE • 2v2 TEAMS</span>
+              <strong>ONLINE DUO</strong>
+              <small>2-player squads with synchronized team slots and team victory rules.</small>
+            </button>
+            <button class="mode-card" data-mode="ONLINE_SQUAD" type="button">
+              <span class="mode-badge online">ONLINE • 4v4 SQUADS</span>
+              <strong>ONLINE SQUAD</strong>
+              <small>Teams of four on Veyron Island with friendly-fire protection.</small>
+            </button>
+            <button class="mode-card" data-mode="CUSTOM_ROOM" type="button">
+              <span class="mode-badge custom">ONLINE • PRIVATE</span>
+              <strong>CUSTOM ROOM</strong>
+              <small>Host private lobbies with 6-character room codes &amp; host start controls.</small>
+            </button>
+          </div>
+
+          <div id="custom-room-bar" class="custom-room-bar hidden">
+            <input
+              id="input-room-code"
+              class="text-input"
+              type="text"
+              maxlength="8"
+              placeholder="ENTER ROOM CODE"
+            />
+            <button id="btn-join-custom" class="btn btn-secondary btn-sm" type="button">JOIN CODE</button>
+            <button id="btn-create-custom" class="btn btn-primary btn-sm" type="button">CREATE ROOM</button>
+          </div>
+
+          <p id="mode-status-msg" class="status-feedback hidden"></p>
+
+          <div class="panel-footer-row">
+            <button id="btn-modes-launch" class="btn btn-primary" type="button">ENTER LOBBY / MATCHMAKE</button>
           </div>
         </div>
       </div>
 
-      <!-- Lobby / Countdown Overlay -->
-      <div id="screen-lobby" class="overlay-screen">
-        <div class="panel panel-menu">
-          <div class="brand-tag">MATCHMAKING // VEYRON ISLAND</div>
-          <h2 id="lobby-title" class="section-title">SQUAD READY (8/8)</h2>
-          <div id="lobby-roster" class="lobby-roster"></div>
-          <div id="lobby-countdown" class="countdown-badge">STARTING...</div>
-          <div class="menu-actions">
-            <button id="btn-lobby-launch" class="btn btn-primary" type="button">DROP NOW</button>
-            <button id="btn-lobby-cancel" class="btn btn-ghost" type="button">BACK TO MENU</button>
+      <!-- Sub-Panels: Character / Inventory / Shop / Events / News / Profile Edit -->
+      <div id="screen-drawer" class="overlay-screen">
+        <div class="panel panel-wide">
+          <div class="panel-header-row">
+            <div>
+              <div id="drawer-kicker" class="brand-tag">ARMORY</div>
+              <h2 id="drawer-title" class="section-title">CHARACTER</h2>
+            </div>
+            <button id="btn-drawer-back" class="btn btn-ghost btn-sm" type="button">BACK</button>
+          </div>
+          <div id="drawer-body" class="drawer-body"></div>
+        </div>
+      </div>
+
+      <!-- Full 3D Multiplayer / Offline Lobby Overlay -->
+      <div id="screen-lobby" class="stage-overlay">
+        <header class="stage-topbar">
+          <div class="lobby-room-badge">
+            <span id="lobby-mode-tag" class="brand-kicker">VEYRON ISLAND // LOBBY</span>
+            <h2 id="lobby-title" class="logo-wordmark">ROOM: OFFLINE</h2>
+          </div>
+
+          <div class="lobby-top-actions">
+            <span id="lobby-code-chip" class="stat-pill hidden">
+              <span class="stat-k">CODE</span>
+              <strong id="lobby-code-text">------</strong>
+            </span>
+            <button id="btn-lobby-invite" class="btn btn-secondary btn-sm hidden" type="button">COPY INVITE</button>
+            <button id="btn-lobby-leave" class="btn btn-ghost btn-sm" type="button">LEAVE LOBBY</button>
+          </div>
+        </header>
+
+        <aside class="lobby-slots-panel">
+          <div class="slots-header">
+            <span>PLAYER SLOTS</span>
+            <strong id="lobby-slot-count">1 / 8</strong>
+          </div>
+          <div id="lobby-roster" class="lobby-slots-list"></div>
+
+          <div id="lobby-team-row" class="lobby-team-row hidden">
+            <span>TEAM SELECT:</span>
+            <div id="lobby-team-buttons" class="team-btn-group"></div>
+          </div>
+
+          <p id="lobby-feedback" class="status-feedback hidden"></p>
+        </aside>
+
+        <footer class="lobby-bottom-bar">
+          <button id="btn-lobby-ready" class="btn btn-secondary" type="button">READY</button>
+          <button id="btn-lobby-launch" class="btn btn-primary" type="button">START MATCH</button>
+        </footer>
+      </div>
+
+      <!-- Online Matchmaking Screen -->
+      <div id="screen-matchmaking" class="overlay-screen">
+        <div class="panel panel-compact">
+          <div class="brand-tag">ONLINE MATCHMAKING</div>
+          <h2 class="section-title">SEARCHING FOR MATCH</h2>
+          <div class="mm-stats">
+            <div><span>MODE</span><strong id="mm-mode">ONLINE SOLO</strong></div>
+            <div><span>MAP</span><strong>VEYRON ISLAND</strong></div>
+            <div><span>PLAYERS</span><strong id="mm-players">0 / 8</strong></div>
+            <div><span>STATUS</span><strong id="mm-status">CONNECTING...</strong></div>
+          </div>
+          <p id="mm-feedback" class="status-feedback hidden"></p>
+          <div class="menu-actions" style="margin-top: 14px;">
+            <button id="btn-mm-cancel" class="btn btn-ghost" type="button">CANCEL MATCHMAKING</button>
           </div>
         </div>
       </div>
@@ -93,6 +237,14 @@
               <input id="setting-volume" type="range" min="0" max="1" step="0.05" />
             </label>
             <label class="setting-row">
+              <span>Music Volume</span>
+              <input id="setting-music-volume" type="range" min="0" max="1" step="0.05" />
+            </label>
+            <label class="setting-row">
+              <span>SFX Volume</span>
+              <input id="setting-sfx-volume" type="range" min="0" max="1" step="0.05" />
+            </label>
+            <label class="setting-row">
               <span>Mute All Audio</span>
               <input id="setting-muted" type="checkbox" />
             </label>
@@ -108,8 +260,17 @@
                 <option value="off">OFF</option>
               </select>
             </label>
+            <label class="setting-row">
+              <span>Multiplayer Server URL</span>
+              <input
+                id="setting-server-url"
+                class="text-input text-input-sm"
+                type="text"
+                placeholder="Auto (same origin)"
+              />
+            </label>
           </div>
-          <div class="menu-actions" style="margin-top: 18px;">
+          <div class="menu-actions" style="margin-top: 16px;">
             <button id="btn-settings-close" class="btn btn-primary" type="button">SAVE &amp; CLOSE</button>
           </div>
         </div>
@@ -118,7 +279,7 @@
       <!-- Pause Overlay -->
       <div id="screen-pause" class="overlay-screen">
         <div class="panel panel-compact">
-          <div class="brand-tag">SIMULATION PAUSED</div>
+          <div class="brand-tag">MATCH PAUSED</div>
           <h2 class="section-title">PAUSED</h2>
           <div class="menu-actions">
             <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
@@ -153,7 +314,8 @@
               <span id="stat-time" class="stat-value">0:00</span>
             </div>
           </div>
-          <div class="menu-actions" style="margin-top: 18px;">
+          <p id="results-reward" class="reward-banner hidden"></p>
+          <div class="menu-actions" style="margin-top: 16px;">
             <button id="btn-play-again" class="btn btn-primary" type="button">PLAY AGAIN</button>
             <button id="btn-results-menu" class="btn btn-secondary" type="button">MAIN MENU</button>
           </div>
@@ -186,7 +348,7 @@
           </div>
         </div>
 
-        <!-- Top Right: Match Counters & Pause -->
+        <!-- Top Right: Match Counters, Team, State, Camera, FPS, Audio, Pause -->
         <div class="hud-top-right">
           <div class="hud-chip">
             <span class="chip-label">ALIVE</span>
@@ -195,6 +357,14 @@
           <div class="hud-chip">
             <span class="chip-label">KILLS</span>
             <span id="hud-kills" class="chip-value">0</span>
+          </div>
+          <div class="hud-chip hud-hide-xs">
+            <span class="chip-label">TIME</span>
+            <span id="hud-timer" class="chip-value">0:00</span>
+          </div>
+          <div id="hud-team-chip" class="hud-chip hud-hide-xs hidden">
+            <span class="chip-label">TEAM</span>
+            <span id="hud-team" class="chip-value">T1</span>
           </div>
           <div class="hud-chip hud-hide-xs">
             <span class="chip-label">STATE</span>
@@ -215,7 +385,11 @@
         <!-- Kill Feed -->
         <div id="killfeed" class="killfeed"></div>
 
-        <!-- Center Prompts & Crosshair -->
+        <!-- Waiting Area / Deployment / Match Banners -->
+        <div id="waiting-banner" class="waiting-banner hidden">
+          PRE-MATCH WAITING ISLAND &bull; TEST MOVEMENT &amp; CAMERA &bull; MATCH STARTING SOON
+        </div>
+
         <div id="deploy-banner" class="deploy-banner hidden">
           PARACHUTE DEPLOYED &bull; STEER TO LAND &bull; SPACE TO CUT CHUTE NEAR GROUND
         </div>

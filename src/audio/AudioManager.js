@@ -1,35 +1,56 @@
 /**
- * Procedural Web Audio API sound engine for LAST ZONE.
- * Generates weapons, footsteps, UI, zone alerts, and hit/elimination cues
- * with zero external audio asset dependencies.
+ * Procedural Web Audio API sound & music engine for LAST ZONE.
+ * Separate Master, Music, and SFX buses with zero external CDN dependencies.
  */
 export class AudioManager {
-  constructor(initialVolume = 0.7, initialMuted = false) {
-    this.volume = initialVolume;
+  constructor(initialMaster = 0.75, initialMuted = false, initialMusic = 0.55, initialSfx = 0.85) {
+    this.volume = initialMaster;
+    this.musicVolume = initialMusic;
+    this.sfxVolume = initialSfx;
     this.muted = Boolean(initialMuted);
+
     this._ctx = null;
     this._masterGain = null;
+    this._musicGain = null;
+    this._sfxGain = null;
     this._noiseBuffer = null;
     this._lastFootstepTime = 0;
+
     this._ambienceSource = null;
-    this._ambienceGain = null;
+    this._musicTimer = null;
+    this._musicMode = 'NONE';
+    this._musicStep = 0;
   }
 
-  _effectiveVolume() {
+  _effectiveMaster() {
     return this.muted ? 0 : this.volume;
   }
 
   setVolume(vol) {
-    this.volume = Math.max(0, Math.min(1, vol));
+    this.volume = Math.max(0, Math.min(1, Number(vol) || 0));
     if (this._masterGain && this._ctx) {
-      this._masterGain.gain.setTargetAtTime(this._effectiveVolume(), this._ctx.currentTime, 0.02);
+      this._masterGain.gain.setTargetAtTime(this._effectiveMaster(), this._ctx.currentTime, 0.02);
+    }
+  }
+
+  setMusicVolume(vol) {
+    this.musicVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    if (this._musicGain && this._ctx) {
+      this._musicGain.gain.setTargetAtTime(this.musicVolume, this._ctx.currentTime, 0.03);
+    }
+  }
+
+  setSfxVolume(vol) {
+    this.sfxVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    if (this._sfxGain && this._ctx) {
+      this._sfxGain.gain.setTargetAtTime(this.sfxVolume, this._ctx.currentTime, 0.02);
     }
   }
 
   setMuted(muted) {
     this.muted = Boolean(muted);
     if (this._masterGain && this._ctx) {
-      this._masterGain.gain.setTargetAtTime(this._effectiveVolume(), this._ctx.currentTime, 0.02);
+      this._masterGain.gain.setTargetAtTime(this._effectiveMaster(), this._ctx.currentTime, 0.02);
     }
   }
 
@@ -41,13 +62,26 @@ export class AudioManager {
     if (!this._ctx) {
       this._ctx = new AudioCtx();
       this._masterGain = this._ctx.createGain();
-      this._masterGain.gain.value = this._effectiveVolume();
+      this._masterGain.gain.value = this._effectiveMaster();
       this._masterGain.connect(this._ctx.destination);
+
+      this._musicGain = this._ctx.createGain();
+      this._musicGain.gain.value = this.musicVolume;
+      this._musicGain.connect(this._masterGain);
+
+      this._sfxGain = this._ctx.createGain();
+      this._sfxGain.gain.value = this.sfxVolume;
+      this._sfxGain.connect(this._masterGain);
+
       this._noiseBuffer = this._createNoiseBuffer(2.0);
     }
 
     if (this._ctx.state === 'suspended') {
       this._ctx.resume().catch(() => {});
+    }
+
+    if (this._musicMode !== 'NONE' && !this._musicTimer) {
+      this._startMusicScheduler();
     }
   }
 
@@ -63,7 +97,95 @@ export class AudioManager {
   }
 
   _ready() {
-    return Boolean(this._ctx && this._masterGain && !this.muted && this.volume > 0.005);
+    return Boolean(this._ctx && this._sfxGain && !this.muted && this.volume > 0.005);
+  }
+
+  _musicReady() {
+    return Boolean(
+      this._ctx &&
+        this._musicGain &&
+        !this.muted &&
+        this.volume > 0.005 &&
+        this.musicVolume > 0.005
+    );
+  }
+
+  setMusicTrack(mode) {
+    if (this._musicMode === mode) return;
+    this._musicMode = mode;
+    this._musicStep = 0;
+
+    if (this._musicTimer) {
+      clearInterval(this._musicTimer);
+      this._musicTimer = null;
+    }
+
+    if (mode === 'NONE') {
+      this.stopAmbience();
+      return;
+    }
+
+    if (this._ctx) {
+      this.startAmbience();
+      this._startMusicScheduler();
+    }
+  }
+
+  _startMusicScheduler() {
+    if (this._musicTimer || this._musicMode === 'NONE') return;
+
+    const menuNotes = [110, 130.81, 146.83, 164.81, 146.83, 130.81, 98, 130.81];
+    const lobbyNotes = [130.81, 164.81, 196.0, 164.81];
+    const combatNotes = [98, 98, 116.54, 130.81, 98, 146.83, 130.81, 116.54];
+
+    const stepMs = this._musicMode === 'GAMEPLAY' ? 380 : this._musicMode === 'LOBBY' ? 620 : 480;
+
+    this._musicTimer = setInterval(() => {
+      if (!this._musicReady() || this._ctx.state !== 'running') return;
+
+      const t = this._ctx.currentTime;
+      let freq = 110;
+      let dur = 0.28;
+      let gainPeak = 0.045;
+      let wave = 'triangle';
+
+      if (this._musicMode === 'MENU') {
+        freq = menuNotes[this._musicStep % menuNotes.length];
+        dur = 0.34;
+        gainPeak = 0.05;
+      } else if (this._musicMode === 'LOBBY') {
+        freq = lobbyNotes[this._musicStep % lobbyNotes.length];
+        dur = 0.48;
+        gainPeak = 0.036;
+        wave = 'sine';
+      } else if (this._musicMode === 'GAMEPLAY') {
+        freq = combatNotes[this._musicStep % combatNotes.length];
+        dur = 0.2;
+        gainPeak = 0.034;
+        wave = 'sawtooth';
+      }
+
+      const osc = this._ctx.createOscillator();
+      const filter = this._ctx.createBiquadFilter();
+      const gain = this._ctx.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, t);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(this._musicMode === 'GAMEPLAY' ? 420 : 620, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(gainPeak, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this._musicGain);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+
+      this._musicStep += 1;
+    }, stepMs);
   }
 
   _playNoise(duration, filterType, startFreq, endFreq, gainLevel, startDelay = 0) {
@@ -83,7 +205,7 @@ export class AudioManager {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this._masterGain);
+    gain.connect(this._sfxGain);
     src.start(t);
     src.stop(t + duration + 0.02);
   }
@@ -103,7 +225,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
 
     osc.connect(gain);
-    gain.connect(this._masterGain);
+    gain.connect(this._sfxGain);
     osc.start(t);
     osc.stop(t + duration + 0.02);
   }
@@ -205,25 +327,24 @@ export class AudioManager {
   }
 
   startAmbience() {
-    if (!this._ctx || !this._masterGain || !this._noiseBuffer || this._ambienceSource) return;
+    if (!this._ctx || !this._musicGain || !this._noiseBuffer || this._ambienceSource) return;
     const src = this._ctx.createBufferSource();
     src.buffer = this._noiseBuffer;
     src.loop = true;
 
     const filter = this._ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 340;
+    filter.frequency.value = 320;
 
     const gain = this._ctx.createGain();
-    gain.gain.value = 0.045;
+    gain.gain.value = 0.032;
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this._masterGain);
+    gain.connect(this._musicGain);
     src.start();
 
     this._ambienceSource = src;
-    this._ambienceGain = gain;
   }
 
   stopAmbience() {
@@ -232,10 +353,9 @@ export class AudioManager {
         this._ambienceSource.stop();
         this._ambienceSource.disconnect();
       } catch {
-        // Ignore already-stopped AudioBufferSourceNode
+        // Already stopped
       }
       this._ambienceSource = null;
-      this._ambienceGain = null;
     }
   }
 
@@ -247,11 +367,17 @@ export class AudioManager {
   }
 
   dispose() {
+    if (this._musicTimer) {
+      clearInterval(this._musicTimer);
+      this._musicTimer = null;
+    }
     this.stopAmbience();
     if (this._ctx) {
       this._ctx.close().catch(() => {});
       this._ctx = null;
       this._masterGain = null;
+      this._musicGain = null;
+      this._sfxGain = null;
       this._noiseBuffer = null;
     }
   }

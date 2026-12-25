@@ -1,12 +1,13 @@
-# LAST ZONE V1.0 — Render Blueprint (Free Static Site)
-# Deploy via Render Dashboard > New > Blueprint, pointing at https://github.com/shadow12145s/last-zone
+# LAST ZONE V1.0 — Render Blueprint (Node.js + Express + Socket.IO + Vite Client)
+# Serves both the built frontend (dist/) and authoritative Socket.IO multiplayer server.
 services:
   - type: web
     name: last-zone
-    runtime: static
-    buildCommand: pnpm install && pnpm run test:phase1 && pnpm run test:br && pnpm run build
-    staticPublishPath: dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
+    runtime: node
+    plan: free
+    buildCommand: pnpm install && pnpm run test:phase1 && pnpm run test:br && pnpm run test:online && pnpm run build
+    startCommand: pnpm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production

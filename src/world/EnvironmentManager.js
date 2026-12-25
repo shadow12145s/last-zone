@@ -301,6 +301,20 @@ export class EnvironmentManager {
       addBox(compoundGroup, gx - 5.5, shedY + 1.4, 90, 4.8, 2.6, 4.8, matWood);
       addBox(compoundGroup, gx - 5.5, shedY + 2.9, 90, 5.4, 0.4, 5.4, matAccentOrange);
     }
+
+    // 6. Coastal Harbor Bridge (crosses Veyron Bay inlet x=12..34, z=104)
+    {
+      const bx = 23;
+      const bz = 104;
+      const by = 2.6;
+      this._buildingObstructions.push({ x: bx, z: bz, r: 10 });
+
+      addBox(compoundGroup, bx, by, bz, 18, 0.35, 3.6, matWood);
+      addBox(compoundGroup, bx - 9.2, by - 0.5, bz, 3.6, 0.6, 3.6, matWood, 0.25);
+      addBox(compoundGroup, bx + 9.2, by - 0.5, bz, 3.6, 0.6, 3.6, matWood, -0.25);
+      addBox(compoundGroup, bx, by + 0.55, bz - 1.7, 17.8, 0.7, 0.2, matDarkSteel);
+      addBox(compoundGroup, bx, by + 0.55, bz + 1.7, 17.8, 0.7, 0.2, matDarkSteel);
+    }
   }
 
   _buildInstancedTrees() {

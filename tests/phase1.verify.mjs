@@ -40,7 +40,12 @@ async function run() {
     'BOOT',
     'LOADING',
     'MAIN_MENU',
+    'PLAY_MENU',
+    'MODE_SELECTION',
     'LOBBY',
+    'MATCHMAKING',
+    'MATCH_PREPARATION',
+    'WAITING_AREA',
     'COUNTDOWN',
     'MATCH_START',
     'DEPLOYMENT',
@@ -57,7 +62,13 @@ async function run() {
 
   gsm.transition(GameState.LOADING);
   gsm.transition(GameState.MAIN_MENU);
+  assert.equal(gsm.isSimulating(), false);
+  gsm.transition(GameState.PLAY_MENU);
+  assert.equal(gsm.isSimulating(), false);
+  gsm.transition(GameState.MODE_SELECTION);
+  assert.equal(gsm.isSimulating(), false);
   gsm.transition(GameState.LOBBY);
+  assert.equal(gsm.isSimulating(), false);
   assert.equal(gsm.isSimulating(), false, 'Must never simulate in LOBBY');
   gsm.transition(GameState.MATCH_START);
   gsm.transition(GameState.PLAYING);

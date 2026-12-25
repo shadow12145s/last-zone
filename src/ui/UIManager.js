@@ -1,36 +1,107 @@
 import { GameState } from '../core/GameState.js';
+import { CharacterSkins, LiveEventsData, NewsFeedData } from '../core/ProfileStore.js';
 import { WeaponDefs } from '../weapons/WeaponDefs.js';
 import { MinimapRenderer } from './MinimapRenderer.js';
 
+const MODE_LABELS = Object.freeze({
+  OFFLINE_SOLO: 'OFFLINE SOLO',
+  TRAINING_GROUND: 'TRAINING GROUND',
+  ONLINE_SOLO: 'ONLINE SOLO',
+  ONLINE_DUO: 'ONLINE DUO',
+  ONLINE_SQUAD: 'ONLINE SQUAD',
+  CUSTOM_ROOM: 'CUSTOM ROOM',
+});
+
 /**
- * Manages DOM screens, Battle Royale HUD, minimap, killfeed, settings, and results.
+ * Manages DOM menus, 3D Lobby HUD, Matchmaking, Armory/Shop/Events/News drawers,
+ * Settings, Results, and Gameplay Battle Royale HUD.
  */
 export class UIManager {
-  constructor(quality) {
+  constructor(quality, profileStore) {
     this.quality = quality;
+    this.profileStore = profileStore;
     this.touchOverride = quality.settings?.touchOverride || 'auto';
+    this.selectedMode = 'OFFLINE_SOLO';
 
     this.elements = {
       canvas: document.getElementById('game-canvas'),
       loadingScreen: document.getElementById('screen-loading'),
       loadingBar: document.getElementById('loading-bar'),
       loadingStatus: document.getElementById('loading-status'),
+
       menuScreen: document.getElementById('screen-menu'),
+      menuUsername: document.getElementById('menu-username'),
+      menuPlayerId: document.getElementById('menu-player-id'),
+      menuLevel: document.getElementById('menu-level'),
+      menuXpBar: document.getElementById('menu-xp-bar'),
+      menuCredits: document.getElementById('menu-credits'),
+      netStatusPill: document.getElementById('net-status-pill'),
+      menuSelectedMode: document.getElementById('menu-selected-mode'),
+      menuSelectedSkin: document.getElementById('menu-selected-skin'),
+
+      btnProfileEdit: document.getElementById('btn-profile-edit'),
+      btnPlay: document.getElementById('btn-play'),
+      btnGameModes: document.getElementById('btn-game-modes'),
+      btnCharacter: document.getElementById('btn-character'),
+      btnInventory: document.getElementById('btn-inventory'),
+      btnShop: document.getElementById('btn-shop'),
+      btnEvents: document.getElementById('btn-events'),
+      btnNews: document.getElementById('btn-news'),
+      btnSettings: document.getElementById('btn-settings'),
+      btnMenuExit: document.getElementById('btn-menu-exit'),
+
+      modesScreen: document.getElementById('screen-modes'),
+      btnModesBack: document.getElementById('btn-modes-back'),
+      modeCardsGrid: document.getElementById('mode-cards-grid'),
+      customRoomBar: document.getElementById('custom-room-bar'),
+      inputRoomCode: document.getElementById('input-room-code'),
+      btnJoinCustom: document.getElementById('btn-join-custom'),
+      btnCreateCustom: document.getElementById('btn-create-custom'),
+      modeStatusMsg: document.getElementById('mode-status-msg'),
+      btnModesLaunch: document.getElementById('btn-modes-launch'),
+
+      drawerScreen: document.getElementById('screen-drawer'),
+      drawerKicker: document.getElementById('drawer-kicker'),
+      drawerTitle: document.getElementById('drawer-title'),
+      drawerBody: document.getElementById('drawer-body'),
+      btnDrawerBack: document.getElementById('btn-drawer-back'),
+
       lobbyScreen: document.getElementById('screen-lobby'),
+      lobbyModeTag: document.getElementById('lobby-mode-tag'),
+      lobbyTitle: document.getElementById('lobby-title'),
+      lobbyCodeChip: document.getElementById('lobby-code-chip'),
+      lobbyCodeText: document.getElementById('lobby-code-text'),
+      btnLobbyInvite: document.getElementById('btn-lobby-invite'),
+      btnLobbyLeave: document.getElementById('btn-lobby-leave'),
+      lobbySlotCount: document.getElementById('lobby-slot-count'),
       lobbyRoster: document.getElementById('lobby-roster'),
-      lobbyCountdown: document.getElementById('lobby-countdown'),
+      lobbyTeamRow: document.getElementById('lobby-team-row'),
+      lobbyTeamButtons: document.getElementById('lobby-team-buttons'),
+      lobbyFeedback: document.getElementById('lobby-feedback'),
+      btnLobbyReady: document.getElementById('btn-lobby-ready'),
+      btnLobbyLaunch: document.getElementById('btn-lobby-launch'),
+
+      matchmakingScreen: document.getElementById('screen-matchmaking'),
+      mmMode: document.getElementById('mm-mode'),
+      mmPlayers: document.getElementById('mm-players'),
+      mmStatus: document.getElementById('mm-status'),
+      mmFeedback: document.getElementById('mm-feedback'),
+      btnMmCancel: document.getElementById('btn-mm-cancel'),
+
       settingsScreen: document.getElementById('screen-settings'),
       pauseScreen: document.getElementById('screen-pause'),
       resultsScreen: document.getElementById('screen-results'),
       resultsTag: document.getElementById('results-tag'),
       resultsTitle: document.getElementById('results-title'),
       resultsSubtitle: document.getElementById('results-subtitle'),
+      resultsReward: document.getElementById('results-reward'),
       statRank: document.getElementById('stat-rank'),
       statKills: document.getElementById('stat-kills'),
       statDamage: document.getElementById('stat-damage'),
       statTime: document.getElementById('stat-time'),
       errorScreen: document.getElementById('screen-error'),
       errorMessage: document.getElementById('error-message'),
+
       hud: document.getElementById('hud'),
       damageVignette: document.getElementById('damage-vignette'),
       stormVignette: document.getElementById('storm-vignette'),
@@ -40,10 +111,14 @@ export class UIManager {
       zoneTimer: document.getElementById('zone-timer'),
       hudAlive: document.getElementById('hud-alive'),
       hudKills: document.getElementById('hud-kills'),
+      hudTimer: document.getElementById('hud-timer'),
+      hudTeamChip: document.getElementById('hud-team-chip'),
+      hudTeam: document.getElementById('hud-team'),
       hudMoveStatus: document.getElementById('hud-move-status'),
       hudCamera: document.getElementById('hud-camera'),
       hudFps: document.getElementById('hud-fps'),
       killfeed: document.getElementById('killfeed'),
+      waitingBanner: document.getElementById('waiting-banner'),
       deployBanner: document.getElementById('deploy-banner'),
       elimToast: document.getElementById('elim-toast'),
       hitmarker: document.getElementById('hitmarker'),
@@ -77,10 +152,7 @@ export class UIManager {
       touchJumpBtn: document.getElementById('btn-touch-jump'),
       touchSprintBtn: document.getElementById('btn-touch-sprint'),
       touchCamBtn: document.getElementById('btn-touch-cam'),
-      btnPlay: document.getElementById('btn-play'),
-      btnSettings: document.getElementById('btn-settings'),
-      btnLobbyLaunch: document.getElementById('btn-lobby-launch'),
-      btnLobbyCancel: document.getElementById('btn-lobby-cancel'),
+
       btnSettingsClose: document.getElementById('btn-settings-close'),
       btnPauseSettings: document.getElementById('btn-pause-settings'),
       btnResume: document.getElementById('btn-resume'),
@@ -91,18 +163,21 @@ export class UIManager {
       btnHudMute: document.getElementById('btn-hud-mute'),
       btnHudPause: document.getElementById('btn-hud-pause'),
       btnReload: document.getElementById('btn-reload'),
+
       settingQuality: document.getElementById('setting-quality'),
       settingMouseSens: document.getElementById('setting-mouse-sens'),
       settingTouchSens: document.getElementById('setting-touch-sens'),
       settingTpsDist: document.getElementById('setting-tps-distance'),
       settingVolume: document.getElementById('setting-volume'),
+      settingMusicVol: document.getElementById('setting-music-volume'),
+      settingSfxVol: document.getElementById('setting-sfx-volume'),
       settingMuted: document.getElementById('setting-muted'),
       settingAutoloot: document.getElementById('setting-autoloot'),
       settingTouchHud: document.getElementById('setting-touch-hud'),
+      settingServerUrl: document.getElementById('setting-server-url'),
     };
 
     this.minimap = new MinimapRenderer(this.elements.minimapCanvas);
-
     this._lastHudUpdate = 0;
     this._fpsFrames = 0;
     this._fpsElapsed = 0;
@@ -110,18 +185,49 @@ export class UIManager {
     this._hitmarkerTimer = 0;
     this._damageFlashTimer = 0;
     this._elimToastTimer = 0;
-    this._settingsReturnScreen = null;
+    this._handlers = {};
   }
 
   bindActions(handlers) {
+    this._handlers = handlers;
     const clickWrap = (fn) => () => {
       handlers.onUiClick?.();
       fn?.();
     };
 
-    this.elements.btnPlay?.addEventListener('click', clickWrap(handlers.onEnterLobby));
-    this.elements.btnLobbyLaunch?.addEventListener('click', clickWrap(handlers.onLaunchNow));
-    this.elements.btnLobbyCancel?.addEventListener('click', clickWrap(handlers.onCancelLobby));
+    this.elements.btnPlay?.addEventListener('click', clickWrap(handlers.onOpenPlayMenu));
+    this.elements.btnGameModes?.addEventListener('click', clickWrap(handlers.onOpenModeSelection));
+    this.elements.btnModesBack?.addEventListener('click', clickWrap(handlers.onBackToMenu));
+    this.elements.btnModesLaunch?.addEventListener('click', clickWrap(() => handlers.onLaunchSelectedMode?.(this.selectedMode)));
+    this.elements.btnCreateCustom?.addEventListener('click', clickWrap(handlers.onCreateCustomRoom));
+    this.elements.btnJoinCustom?.addEventListener(
+      'click',
+      clickWrap(() => handlers.onJoinCustomRoom?.(this.elements.inputRoomCode?.value || ''))
+    );
+
+    this.elements.modeCardsGrid?.querySelectorAll('.mode-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        handlers.onUiClick?.();
+        const mode = card.getAttribute('data-mode') || 'OFFLINE_SOLO';
+        this.setSelectedMode(mode);
+      });
+    });
+
+    this.elements.btnCharacter?.addEventListener('click', clickWrap(() => this.openDrawer('CHARACTER')));
+    this.elements.btnInventory?.addEventListener('click', clickWrap(() => this.openDrawer('INVENTORY')));
+    this.elements.btnShop?.addEventListener('click', clickWrap(() => this.openDrawer('SHOP')));
+    this.elements.btnEvents?.addEventListener('click', clickWrap(() => this.openDrawer('EVENTS')));
+    this.elements.btnNews?.addEventListener('click', clickWrap(() => this.openDrawer('NEWS')));
+    this.elements.btnProfileEdit?.addEventListener('click', clickWrap(() => this.openDrawer('PROFILE')));
+    this.elements.btnDrawerBack?.addEventListener('click', clickWrap(() => this.closeDrawer()));
+    this.elements.btnMenuExit?.addEventListener('click', clickWrap(handlers.onResetMenuView));
+
+    this.elements.btnLobbyReady?.addEventListener('click', clickWrap(handlers.onToggleReady));
+    this.elements.btnLobbyLaunch?.addEventListener('click', clickWrap(handlers.onStartLobbyMatch));
+    this.elements.btnLobbyLeave?.addEventListener('click', clickWrap(handlers.onLeaveLobby));
+    this.elements.btnLobbyInvite?.addEventListener('click', clickWrap(handlers.onCopyInvite));
+    this.elements.btnMmCancel?.addEventListener('click', clickWrap(handlers.onCancelMatchmaking));
+
     this.elements.btnResume?.addEventListener('click', clickWrap(handlers.onResume));
     this.elements.btnRestart?.addEventListener('click', clickWrap(handlers.onRestart));
     this.elements.btnQuitMenu?.addEventListener('click', clickWrap(handlers.onQuitToMenu));
@@ -137,15 +243,13 @@ export class UIManager {
     this.elements.btnUseShield?.addEventListener('click', () => handlers.onUseShield?.());
     this.elements.lootPrompt?.addEventListener('click', () => handlers.onManualPickup?.());
 
-    const openSettings = (from) => {
+    const openSettings = () => {
       handlers.onUiClick?.();
-      this._settingsReturnScreen = from;
       this.syncSettingsControls(this.quality.settings);
       this.elements.settingsScreen?.classList.add('active');
     };
-
-    this.elements.btnSettings?.addEventListener('click', () => openSettings('menu'));
-    this.elements.btnPauseSettings?.addEventListener('click', () => openSettings('pause'));
+    this.elements.btnSettings?.addEventListener('click', openSettings);
+    this.elements.btnPauseSettings?.addEventListener('click', openSettings);
 
     this.elements.btnSettingsClose?.addEventListener('click', () => {
       handlers.onUiClick?.();
@@ -154,10 +258,13 @@ export class UIManager {
         mouseSensitivity: Number(this.elements.settingMouseSens?.value || 0.0022),
         mobileSensitivity: Number(this.elements.settingTouchSens?.value || 0.0042),
         tpsDistance: Number(this.elements.settingTpsDist?.value ?? 4.2),
-        masterVolume: Number(this.elements.settingVolume?.value ?? 0.7),
+        masterVolume: Number(this.elements.settingVolume?.value ?? 0.75),
+        musicVolume: Number(this.elements.settingMusicVol?.value ?? 0.55),
+        sfxVolume: Number(this.elements.settingSfxVol?.value ?? 0.85),
         muted: Boolean(this.elements.settingMuted?.checked),
         autoLoot: Boolean(this.elements.settingAutoloot?.checked),
         touchOverride: this.elements.settingTouchHud?.value || 'auto',
+        serverUrl: String(this.elements.settingServerUrl?.value || '').trim(),
       };
       this.touchOverride = updated.touchOverride;
       this._refreshTouchVisibility();
@@ -167,7 +274,172 @@ export class UIManager {
     });
 
     this.syncSettingsControls(this.quality.settings);
+    this.syncProfileHeader();
+    this.setSelectedMode(this.selectedMode);
     this._refreshTouchVisibility();
+  }
+
+  setSelectedMode(mode) {
+    this.selectedMode = mode;
+    this.elements.modeCardsGrid?.querySelectorAll('.mode-card').forEach((card) => {
+      card.classList.toggle('active', card.getAttribute('data-mode') === mode);
+    });
+    this.elements.customRoomBar?.classList.toggle('hidden', mode !== 'CUSTOM_ROOM');
+    this.setModeError('');
+    if (this.elements.menuSelectedMode) {
+      this.elements.menuSelectedMode.textContent = MODE_LABELS[mode] || mode;
+    }
+  }
+
+  setModeError(message) {
+    if (!this.elements.modeStatusMsg) return;
+    if (!message) {
+      this.elements.modeStatusMsg.classList.add('hidden');
+      this.elements.modeStatusMsg.textContent = '';
+    } else {
+      this.elements.modeStatusMsg.textContent = message;
+      this.elements.modeStatusMsg.classList.remove('hidden');
+    }
+  }
+
+  setConnectionPill(connected, label = null) {
+    const el = this.elements.netStatusPill;
+    if (!el) return;
+    el.classList.toggle('online', Boolean(connected));
+    el.classList.toggle('offline', !connected);
+    el.textContent = label || (connected ? 'ONLINE' : 'OFFLINE');
+  }
+
+  syncProfileHeader() {
+    if (!this.profileStore) return;
+    const d = this.profileStore.data;
+    if (this.elements.menuUsername) this.elements.menuUsername.textContent = d.username;
+    if (this.elements.menuPlayerId) this.elements.menuPlayerId.textContent = `ID: ${d.playerId}`;
+    if (this.elements.menuLevel) this.elements.menuLevel.textContent = String(d.level);
+    if (this.elements.menuCredits) this.elements.menuCredits.textContent = String(d.credits);
+    if (this.elements.menuXpBar) {
+      const pct = Math.min(100, (d.xp / this.profileStore.xpForNextLevel) * 100);
+      this.elements.menuXpBar.style.width = `${pct.toFixed(0)}%`;
+    }
+    if (this.elements.menuSelectedSkin) {
+      this.elements.menuSelectedSkin.textContent =
+        CharacterSkins[d.selectedCharacter]?.name || d.selectedCharacter;
+    }
+  }
+
+  openDrawer(kind) {
+    const body = this.elements.drawerBody;
+    if (!body || !this.profileStore) return;
+    body.innerHTML = '';
+    const d = this.profileStore.data;
+
+    if (kind === 'PROFILE') {
+      this.elements.drawerKicker.textContent = 'PLAYER DOSSIER';
+      this.elements.drawerTitle.textContent = 'PROFILE';
+      body.innerHTML = `
+        <div class="drawer-item">
+          <strong>Callsign</strong>
+          <div style="display:flex;gap:8px;">
+            <input id="profile-name-input" class="text-input" maxlength="16" value="${d.username}" />
+            <button id="btn-save-callsign" class="btn btn-primary btn-sm" type="button">SAVE</button>
+          </div>
+          <small>Player ID: ${d.playerId} &bull; Level ${d.level} (${d.xp}/${this.profileStore.xpForNextLevel} XP)</small>
+          <small>Matches: ${d.matchesPlayed} &bull; Wins: ${d.wins} &bull; Eliminations: ${d.kills}</small>
+        </div>
+      `;
+      body.querySelector('#btn-save-callsign')?.addEventListener('click', () => {
+        this._handlers.onUiClick?.();
+        const val = body.querySelector('#profile-name-input')?.value || '';
+        this.profileStore.setUsername(val);
+        this.syncProfileHeader();
+        this._handlers.onProfileChanged?.();
+        this.closeDrawer();
+      });
+    } else if (kind === 'CHARACTER' || kind === 'SHOP') {
+      this.elements.drawerKicker.textContent = kind === 'SHOP' ? `CREDITS: ${d.credits}` : 'OPERATOR LOADOUT';
+      this.elements.drawerTitle.textContent = kind === 'SHOP' ? 'ARMORY SHOP' : 'CHARACTERS';
+      const grid = document.createElement('div');
+      grid.className = 'drawer-grid';
+      for (const skin of Object.values(CharacterSkins)) {
+        const owned = d.ownedCharacters.includes(skin.id);
+        const equipped = d.selectedCharacter === skin.id;
+        const card = document.createElement('div');
+        card.className = `drawer-item${equipped ? ' equipped' : ''}`;
+        const hex = `#${skin.armorColor.toString(16).padStart(6, '0')}`;
+        const acc = `#${skin.accentColor.toString(16).padStart(6, '0')}`;
+        card.innerHTML = `
+          <div class="swatch-bar" style="background:linear-gradient(90deg, ${hex}, ${acc});"></div>
+          <strong>${skin.name} (${skin.role})</strong>
+          <small>${skin.description}</small>
+          <button class="btn ${equipped ? 'btn-ghost' : 'btn-primary'} btn-sm" type="button">
+            ${equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `UNLOCK (${skin.cost} CR)`}
+          </button>
+        `;
+        card.querySelector('button')?.addEventListener('click', () => {
+          this._handlers.onUiClick?.();
+          const res = owned
+            ? { ok: this.profileStore.selectCharacter(skin.id) }
+            : this.profileStore.buyCharacter(skin.id);
+          if (res.ok) {
+            this.syncProfileHeader();
+            this._handlers.onProfileChanged?.();
+            this.openDrawer(kind);
+          } else {
+            card.querySelector('small').textContent = res.reason || 'Insufficient credits';
+          }
+        });
+        grid.appendChild(card);
+      }
+      body.appendChild(grid);
+    } else if (kind === 'INVENTORY') {
+      this.elements.drawerKicker.textContent = 'OWNED GEAR & PREFERRED STARTER';
+      this.elements.drawerTitle.textContent = 'INVENTORY';
+      const grid = document.createElement('div');
+      grid.className = 'drawer-grid';
+      for (const [wId, def] of Object.entries(WeaponDefs)) {
+        const eq = d.preferredWeapon === wId;
+        const card = document.createElement('div');
+        card.className = `drawer-item${eq ? ' equipped' : ''}`;
+        card.innerHTML = `
+          <strong>${def.name}</strong>
+          <small>Damage: ${def.damage} &bull; Mag: ${def.magSize} &bull; Range: ${def.range}m</small>
+          <button class="btn ${eq ? 'btn-ghost' : 'btn-secondary'} btn-sm" type="button">
+            ${eq ? 'TRAINING PRIMARY' : 'SET PRIMARY'}
+          </button>
+        `;
+        card.querySelector('button')?.addEventListener('click', () => {
+          this._handlers.onUiClick?.();
+          this.profileStore.setPreferredWeapon(wId);
+          this.openDrawer('INVENTORY');
+        });
+        grid.appendChild(card);
+      }
+      body.appendChild(grid);
+    } else if (kind === 'EVENTS') {
+      this.elements.drawerKicker.textContent = 'LIVE CHALLENGES';
+      this.elements.drawerTitle.textContent = 'EVENTS';
+      for (const ev of LiveEventsData) {
+        const el = document.createElement('div');
+        el.className = 'drawer-item';
+        el.innerHTML = `<span class="brand-tag">${ev.badge}</span><strong>${ev.title}</strong><small>${ev.summary}</small>`;
+        body.appendChild(el);
+      }
+    } else if (kind === 'NEWS') {
+      this.elements.drawerKicker.textContent = 'STUDIO DISPATCH';
+      this.elements.drawerTitle.textContent = 'NEWS';
+      for (const n of NewsFeedData) {
+        const el = document.createElement('div');
+        el.className = 'drawer-item';
+        el.innerHTML = `<span class="brand-tag">${n.date}</span><strong>${n.title}</strong><small>${n.body}</small>`;
+        body.appendChild(el);
+      }
+    }
+
+    this.elements.drawerScreen?.classList.add('active');
+  }
+
+  closeDrawer() {
+    this.elements.drawerScreen?.classList.remove('active');
   }
 
   syncSettingsControls(settings) {
@@ -177,9 +449,12 @@ export class UIManager {
     if (this.elements.settingTouchSens) this.elements.settingTouchSens.value = String(settings.mobileSensitivity);
     if (this.elements.settingTpsDist) this.elements.settingTpsDist.value = String(settings.tpsDistance ?? 4.2);
     if (this.elements.settingVolume) this.elements.settingVolume.value = String(settings.masterVolume);
+    if (this.elements.settingMusicVol) this.elements.settingMusicVol.value = String(settings.musicVolume ?? 0.55);
+    if (this.elements.settingSfxVol) this.elements.settingSfxVol.value = String(settings.sfxVolume ?? 0.85);
     if (this.elements.settingMuted) this.elements.settingMuted.checked = Boolean(settings.muted);
     if (this.elements.settingAutoloot) this.elements.settingAutoloot.checked = Boolean(settings.autoLoot);
     if (this.elements.settingTouchHud) this.elements.settingTouchHud.value = settings.touchOverride || 'auto';
+    if (this.elements.settingServerUrl) this.elements.settingServerUrl.value = settings.serverUrl || '';
     this.syncMuteButton(Boolean(settings.muted));
   }
 
@@ -198,42 +473,136 @@ export class UIManager {
     }
   }
 
-  populateLobbyRoster(callsigns) {
+  renderLobbyRoom(room, localPlayerId, isOnline) {
     if (!this.elements.lobbyRoster) return;
-    this.elements.lobbyRoster.innerHTML = '';
-    const human = document.createElement('div');
-    human.className = 'roster-pill human';
-    human.innerHTML = '<span>YOU</span><span>READY</span>';
-    this.elements.lobbyRoster.appendChild(human);
+    const slots = room?.slots || [];
+    const maxSlots = 8;
+    const occupied = slots.filter(Boolean).length;
 
-    for (const name of callsigns) {
-      const pill = document.createElement('div');
-      pill.className = 'roster-pill';
-      pill.innerHTML = `<span>${name}</span><span>AI</span>`;
-      this.elements.lobbyRoster.appendChild(pill);
+    if (this.elements.lobbyModeTag) {
+      this.elements.lobbyModeTag.textContent = `${room?.mode || this.selectedMode} // ${room?.map || 'VEYRON_ISLAND'}`;
+    }
+    if (this.elements.lobbyTitle) {
+      this.elements.lobbyTitle.textContent = isOnline
+        ? `ONLINE ROOM ${room?.roomCode || ''}`
+        : `OFFLINE ${room?.mode || 'SOLO'} STAGING`;
+    }
+    if (this.elements.lobbySlotCount) {
+      this.elements.lobbySlotCount.textContent = `${occupied} / ${maxSlots}`;
+    }
+
+    this.elements.lobbyCodeChip?.classList.toggle('hidden', !isOnline || !room?.roomCode);
+    this.elements.btnLobbyInvite?.classList.toggle('hidden', !isOnline || !room?.roomCode);
+    if (this.elements.lobbyCodeText && room?.roomCode) {
+      this.elements.lobbyCodeText.textContent = room.roomCode;
+    }
+
+    this.elements.lobbyRoster.innerHTML = '';
+    for (let i = 0; i < maxSlots; i += 1) {
+      const p = slots[i] || null;
+      const row = document.createElement('div');
+      if (!p) {
+        row.className = 'slot-row empty';
+        row.innerHTML = `<span>SLOT ${i + 1}</span><span>OPEN SLOT</span>`;
+      } else {
+        const isLocal = p.playerId === localPlayerId;
+        row.className = `slot-row${isLocal ? ' human' : ''}`;
+        const teamLabel = room?.mode === 'DUO' || room?.mode === 'SQUAD' ? ` • T${p.teamId + 1}` : '';
+        row.innerHTML = `
+          <div class="slot-meta">
+            <strong>${p.username}${p.isHost ? ' [HOST]' : ''}</strong>
+            <span class="slot-sub">LVL ${p.level} • ${p.connected ? 'CONNECTED' : 'RECONNECTING'}${teamLabel}</span>
+          </div>
+          <div class="slot-badges">
+            <span class="${p.ready ? 'badge-rdy' : 'badge-wait'}">${p.ready ? 'READY' : 'WAIT'}</span>
+          </div>
+        `;
+      }
+      this.elements.lobbyRoster.appendChild(row);
+    }
+
+    // Team selector for Online DUO / SQUAD
+    const showTeams = isOnline && (room?.mode === 'DUO' || room?.mode === 'SQUAD');
+    this.elements.lobbyTeamRow?.classList.toggle('hidden', !showTeams);
+    if (showTeams && this.elements.lobbyTeamButtons) {
+      const numTeams = room.mode === 'SQUAD' ? 2 : 4;
+      this.elements.lobbyTeamButtons.innerHTML = '';
+      for (let t = 0; t < numTeams; t += 1) {
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-secondary btn-sm';
+        btn.type = 'button';
+        btn.textContent = `TEAM ${t + 1}`;
+        btn.addEventListener('click', () => {
+          this._handlers.onUiClick?.();
+          this._handlers.onSelectTeam?.(t);
+        });
+        this.elements.lobbyTeamButtons.appendChild(btn);
+      }
+    }
+
+    const me = slots.find((s) => s && s.playerId === localPlayerId);
+    if (this.elements.btnLobbyReady) {
+      this.elements.btnLobbyReady.textContent = me?.ready ? 'UNREADY' : 'READY';
+    }
+    const isHost = !isOnline || (room?.ownerPlayerId === localPlayerId);
+    if (this.elements.btnLobbyLaunch) {
+      this.elements.btnLobbyLaunch.disabled = !isHost;
+      this.elements.btnLobbyLaunch.textContent = isHost ? 'START MATCH' : 'WAITING HOST';
     }
   }
 
-  setLobbyCountdown(seconds) {
-    if (this.elements.lobbyCountdown) {
-      this.elements.lobbyCountdown.textContent =
-        seconds > 0 ? `DROPPING IN ${Math.ceil(seconds)}...` : 'DEPLOYING...';
+  setLobbyFeedback(msg = '') {
+    if (!this.elements.lobbyFeedback) return;
+    if (!msg) {
+      this.elements.lobbyFeedback.classList.add('hidden');
+      this.elements.lobbyFeedback.textContent = '';
+    } else {
+      this.elements.lobbyFeedback.textContent = msg;
+      this.elements.lobbyFeedback.classList.remove('hidden');
+    }
+  }
+
+  updateMatchmakingUI({ mode, playersFound = 0, status = 'SEARCHING...', error = '' }) {
+    if (this.elements.mmMode) this.elements.mmMode.textContent = MODE_LABELS[mode] || mode;
+    if (this.elements.mmPlayers) this.elements.mmPlayers.textContent = `${playersFound} / 8`;
+    if (this.elements.mmStatus) this.elements.mmStatus.textContent = status;
+    if (this.elements.mmFeedback) {
+      this.elements.mmFeedback.classList.toggle('hidden', !error);
+      this.elements.mmFeedback.textContent = error;
     }
   }
 
   applyGameState(state) {
-    const { loadingScreen, menuScreen, lobbyScreen, pauseScreen, resultsScreen, hud } = this.elements;
+    const {
+      loadingScreen,
+      menuScreen,
+      modesScreen,
+      lobbyScreen,
+      matchmakingScreen,
+      pauseScreen,
+      resultsScreen,
+      hud,
+    } = this.elements;
 
-    loadingScreen?.classList.toggle('active', state === GameState.BOOT || state === GameState.LOADING);
-    menuScreen?.classList.toggle('active', state === GameState.MAIN_MENU);
-    lobbyScreen?.classList.toggle(
+    loadingScreen?.classList.toggle(
       'active',
-      state === GameState.LOBBY || state === GameState.COUNTDOWN
+      state === GameState.BOOT || state === GameState.LOADING || state === GameState.MATCH_PREPARATION
     );
+    menuScreen?.classList.toggle('active', state === GameState.MAIN_MENU);
+    modesScreen?.classList.toggle(
+      'active',
+      state === GameState.PLAY_MENU || state === GameState.MODE_SELECTION
+    );
+    lobbyScreen?.classList.toggle('active', state === GameState.LOBBY);
+    matchmakingScreen?.classList.toggle('active', state === GameState.MATCHMAKING);
     pauseScreen?.classList.toggle('active', state === GameState.PAUSED);
     resultsScreen?.classList.toggle('active', state === GameState.RESULTS);
 
-    const showHud = state === GameState.PLAYING || state === GameState.DEPLOYMENT;
+    const showHud =
+      state === GameState.WAITING_AREA ||
+      state === GameState.COUNTDOWN ||
+      state === GameState.DEPLOYMENT ||
+      state === GameState.PLAYING;
     hud?.classList.toggle('hidden', !showHud);
     this._refreshTouchVisibility();
   }
@@ -281,13 +650,10 @@ export class UIManager {
     item.className = 'killfeed-item';
     item.textContent = `${killer} [${weaponShort}] ${victim}`;
     this.elements.killfeed.prepend(item);
-
     while (this.elements.killfeed.children.length > 4) {
       this.elements.killfeed.lastChild.remove();
     }
-    setTimeout(() => {
-      item.remove();
-    }, 5500);
+    setTimeout(() => item.remove(), 5500);
   }
 
   clearKillFeed() {
@@ -296,7 +662,7 @@ export class UIManager {
     }
   }
 
-  showResults({ isVictory, rank, totalPlayers, kills, damage, survivalSec }) {
+  showResults({ isVictory, rank, totalPlayers, kills, damage, survivalSec, reward = null }) {
     if (this.elements.resultsTitle) {
       this.elements.resultsTitle.textContent = isVictory ? '#1 VICTORY ROYALE' : `#${rank} ELIMINATED`;
       this.elements.resultsTitle.classList.toggle('victory', isVictory);
@@ -318,9 +684,32 @@ export class UIManager {
       const s = Math.floor(survivalSec % 60);
       this.elements.statTime.textContent = `${m}:${String(s).padStart(2, '0')}`;
     }
+    if (this.elements.resultsReward) {
+      if (reward) {
+        this.elements.resultsReward.textContent = `+${reward.gainedXp} XP  •  +${reward.gainedCredits} CREDITS`;
+        this.elements.resultsReward.classList.remove('hidden');
+      } else {
+        this.elements.resultsReward.classList.add('hidden');
+      }
+    }
   }
 
-  updateHud(dt, { cameraMode, player, safeZone, aliveCount, totalPlayers, nearbyLoot, nowMs }) {
+  updateHud(dt, context) {
+    const {
+      cameraMode,
+      player,
+      safeZone,
+      aliveCount,
+      totalPlayers,
+      nearbyLoot,
+      nowMs,
+      matchElapsed = 0,
+      gameState,
+      countdownSec = 0,
+      teamLabel = '',
+      isTraining = false,
+    } = context;
+
     this._fpsFrames += 1;
     this._fpsElapsed += dt;
     if (this._fpsElapsed >= 0.5) {
@@ -355,12 +744,37 @@ export class UIManager {
 
     if (this.elements.hudCamera) this.elements.hudCamera.textContent = cameraMode;
     if (this.elements.hudFps) this.elements.hudFps.textContent = String(this._currentFps);
-    if (this.elements.hudAlive) this.elements.hudAlive.textContent = `${aliveCount}/${totalPlayers}`;
+    if (this.elements.hudAlive) {
+      this.elements.hudAlive.textContent = isTraining ? 'RANGE' : `${aliveCount}/${totalPlayers}`;
+    }
+    if (this.elements.hudTimer) {
+      const m = Math.floor(matchElapsed / 60);
+      const s = Math.floor(matchElapsed % 60);
+      this.elements.hudTimer.textContent = `${m}:${String(s).padStart(2, '0')}`;
+    }
+    if (this.elements.hudTeamChip && this.elements.hudTeam) {
+      this.elements.hudTeamChip.classList.toggle('hidden', !teamLabel);
+      if (teamLabel) this.elements.hudTeam.textContent = teamLabel;
+    }
+
+    const isWaitingOrCountdown =
+      gameState === GameState.WAITING_AREA || gameState === GameState.COUNTDOWN;
+    if (this.elements.waitingBanner) {
+      this.elements.waitingBanner.classList.toggle('hidden', !isWaitingOrCountdown);
+      if (isWaitingOrCountdown) {
+        const sec = Math.max(0, Math.ceil(countdownSec));
+        this.elements.waitingBanner.textContent =
+          gameState === GameState.COUNTDOWN
+            ? `MATCH STARTING IN ${sec}...`
+            : `WAITING ISLAND (${aliveCount} READY) • MATCH STARTING IN ${sec}s`;
+      }
+    }
 
     if (player) {
       if (this.elements.hudMoveStatus) {
         let moveLabel = 'IDLE';
-        if (player.isDeploying) moveLabel = 'DEPLOY';
+        if (isWaitingOrCountdown) moveLabel = 'WAIT';
+        else if (player.isDeploying) moveLabel = 'DEPLOY';
         else if (!player.isGrounded) moveLabel = 'AIR';
         else if (player.isSprinting && player.horizontalSpeed > 0.5) moveLabel = 'SPRINT';
         else if (player.horizontalSpeed > 0.5) moveLabel = 'WALK';
@@ -376,7 +790,6 @@ export class UIManager {
 
       this.elements.deployBanner?.classList.toggle('hidden', !player.isDeploying);
 
-      // Weapons slots
       for (let i = 0; i < 2; i += 1) {
         const w = player.slots[i];
         const btn = i === 0 ? this.elements.slotBtn0 : this.elements.slotBtn1;
@@ -393,7 +806,6 @@ export class UIManager {
         }
       }
 
-      // Reload / Heal bar
       if (player.healingType) {
         const maxT = player.healingType === 'MEDKIT' ? 1.8 : 1.4;
         const pct = Math.min(100, ((maxT - player.healTimer) / maxT) * 100);
@@ -416,7 +828,6 @@ export class UIManager {
       }
     }
 
-    // Loot prompt
     if (nearbyLoot && this.elements.lootPrompt) {
       this.elements.lootPrompt.textContent = `[E] ${nearbyLoot.label}`;
       this.elements.lootPrompt.classList.remove('hidden');
@@ -424,8 +835,12 @@ export class UIManager {
       this.elements.lootPrompt?.classList.add('hidden');
     }
 
-    // Safe Zone UI & Storm Vignette
-    if (safeZone && player) {
+    if (isTraining && this.elements.zoneStatus && this.elements.zoneTimer) {
+      this.elements.zoneStatus.textContent = 'TRAINING';
+      this.elements.zoneTimer.textContent = 'SAFE';
+      if (this.elements.stormVignette) this.elements.stormVignette.style.opacity = '0';
+      this.elements.zoneBanner?.classList.remove('danger');
+    } else if (safeZone && player) {
       const outside = !safeZone.isInsideZone(player.position.x, player.position.z);
       if (this.elements.stormVignette) {
         this.elements.stormVignette.style.opacity = outside ? '0.85' : '0';

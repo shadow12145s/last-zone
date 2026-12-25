@@ -31,10 +31,8 @@ jobs:
           npm install -g pnpm
           pnpm install --frozen-lockfile || pnpm install
 
-      - name: Verify Phase 1 & Battle Royale tests
-        run: |
-          pnpm run test:phase1
-          pnpm run test:br
+      - name: Verify Phase 1, Offline BR & Online Multiplayer tests
+        run: pnpm test
 
       - name: Build production bundle
         run: pnpm run build

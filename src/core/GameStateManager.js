@@ -18,11 +18,15 @@ export class GameStateManager {
   }
 
   /**
-   * Returns true only during active gameplay simulation states.
-   * Never simulates gameplay in LOBBY, MAIN_MENU, PAUSED, or RESULTS.
+   * Returns true only during active gameplay/waiting simulation states.
+   * Never simulates gameplay in MAIN_MENU, PLAY_MENU, MODE_SELECTION, LOBBY, MATCHMAKING, PAUSED, or RESULTS.
    */
   isSimulating() {
-    return this._state === GameState.PLAYING || this._state === GameState.DEPLOYMENT;
+    return (
+      this._state === GameState.WAITING_AREA ||
+      this._state === GameState.DEPLOYMENT ||
+      this._state === GameState.PLAYING
+    );
   }
 
   canTransition(nextState) {

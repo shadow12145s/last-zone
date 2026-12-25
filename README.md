@@ -1,120 +1,86 @@
-# LAST ZONE V1.0 — Veyron Island
+# LAST ZONE V1.0 — Online & Offline 3D Battle Royale
 
-A playable 3D Battle Royale browser game built with **Three.js**, **Rapier 3D** (`@dimforge/rapier3d-compat`), and **Vite**, featuring Phase 1 foundational movement, physics, FPS/TPS cameras, and mobile touch controls alongside complete solo Battle Royale gameplay against 7 AI contenders on **Veyron Island**.
+A full-stack **3D Battle Royale** game built with **Three.js**, **Rapier 3D**, **Vite**, **Node.js**, **Express**, and **Socket.IO**, featuring both **8-Player Online Multiplayer** and **Offline Solo / Training Ground** on **Veyron Island**.
 
-## Features
-
-- **Veyron Island (Low-Poly 3D Environment)**: Heightfield-aligned terrain with coastal palms, alpine pines, boulders, roads, animated ocean water, Central Outpost, East Warehouse, North Signal Watchtower, West Bunker, and South Harbor Dock.
-- **Rapier 3D Physics & Character Controller**: Real kinematic capsule character controller (`0.4m` radius) with heightfield terrain collider, static building/rock/tree colliders, coyote time, jump buffering, delta-time movement consistency, and wall collision.
-- **Dual Camera System (FPS / TPS)**: Switch seamlessly with `V` (desktop) or `CAM` (mobile) while preserving player position and velocity. Includes Rapier raycast camera collision avoidance in TPS, ADS zoom, FOV sprint punch, and adjustable TPS camera distance (Settings slider + mouse wheel).
-- **Battle Royale Loop**: Parachute deployment drop, weapons (`K9-TAC` AR, `VX-9` SMG, `M880` Shotgun, `M24` Sniper), ground loot pickups, medkits & shield cells, raycast ballistics, tracer/muzzle/impact VFX, shrinking Safe Zone storm + minimap, 7 AI opponents, killfeed, and post-match stats.
-- **Procedural Web Audio Engine**: Autoplay-safe audio unlocked on user gesture with synthesized weapon shots, reload, empty clicks, hitmarkers, shield break, elimination stingers, footsteps, countdown beeps, victory fanfare, UI clicks, ambient wind loop, master volume slider, and persistent mute toggle.
-- **Desktop & Android Touch Controls**: Full pointer-lock mouse/keyboard support plus responsive Android touch controls (left virtual joystick, right camera drag, aim, sprint toggle, jump, reload, camera switch, fire) with `lostpointercapture` safety and scroll/zoom lock.
-
-## Project Structure
+## Architecture
 
 ```text
 last-zone/
 ├── index.html
 ├── package.json
 ├── vite.config.js
-├── README.md
+├── render.yaml
+├── PROJECT_STATE.md
 ├── LAST_ZONE_Colab.ipynb
+├── server/
+│   ├── index.js                     # Express + Socket.IO server & dist/ static host
+│   ├── rooms/RoomManager.js         # Authoritative rooms, ready/host checks, combat & reconnect
+│   └── matchmaking/MatchmakingQueue.js
 ├── src/
 │   ├── main.js
-│   ├── ai/
-│   │   ├── BotController.js
-│   │   └── BotManager.js
-│   ├── audio/
-│   │   └── AudioManager.js
-│   ├── camera/
-│   │   └── CameraManager.js
-│   ├── combat/
-│   │   └── CombatEffectsManager.js
-│   ├── core/
-│   │   ├── GameEngine.js
-│   │   ├── GameState.js
-│   │   ├── GameStateManager.js
-│   │   └── QualityConfig.js
-│   ├── engine/
-│   │   ├── RendererManager.js
-│   │   └── SceneManager.js
-│   ├── input/
-│   │   └── InputManager.js
-│   ├── physics/
-│   │   └── PhysicsManager.js
-│   ├── player/
-│   │   └── PlayerController.js
-│   ├── styles/
-│   │   └── main.css
-│   ├── ui/
-│   │   ├── MinimapRenderer.js
-│   │   └── UIManager.js
-│   ├── weapons/
-│   │   └── WeaponDefs.js
-│   └── world/
-│       ├── EnvironmentManager.js
-│       ├── LootManager.js
-│       ├── SafeZoneManager.js
-│       └── TerrainNoise.js
+│   ├── core/                        # GameEngine, GameState, GameStateManager, ProfileStore, QualityConfig
+│   ├── engine/                      # RendererManager, SceneManager
+│   ├── physics/                     # PhysicsManager (Rapier 3D compat)
+│   ├── player/                      # PlayerController, RemotePlayer
+│   ├── camera/                      # CameraManager (FPS + TPS raycast collision & wheel zoom)
+│   ├── input/                       # InputManager (Desktop + Android multi-touch)
+│   ├── lobby/                       # LobbyStage (3D helipad showcase & 8-slot pedestals)
+│   ├── gameplay/                    # TrainingTargets (Firing range targets)
+│   ├── multiplayer/                 # MultiplayerClient (bundled socket.io-client)
+│   ├── ai/                          # BotManager, BotController (Offline Solo AI)
+│   ├── combat/                      # CombatEffectsManager
+│   ├── weapons/                     # WeaponDefs
+│   ├── world/                       # EnvironmentManager (incl. coastal bridge), LootManager, SafeZoneManager, TerrainNoise
+│   ├── audio/                       # AudioManager (Master/Music/SFX procedural Web Audio API)
+│   ├── ui/                          # UIManager, MinimapRenderer
+│   └── styles/main.css
 └── tests/
     ├── phase1.verify.mjs
-    └── br.verify.mjs
+    ├── br.verify.mjs
+    └── online.verify.mjs
 ```
 
 ## Installation, Development & Build
 
-This project uses **`pnpm`** (`pnpm-lock.yaml` is included).
-
 ```bash
-# Install dependencies
+# Install dependencies (pnpm)
 pnpm install
 
-# Start Vite development server (http://localhost:5173)
+# Run Express + Socket.IO server (http://localhost:3001)
+pnpm run server
+
+# Run Vite dev server (proxies /api and /socket.io to :3001)
 pnpm run dev
 
-# Build production bundle to dist/
+# Run all verification suites (Phase 1, Offline BR, Online Socket.IO)
+pnpm test
+
+# Build frontend production bundle (dist/)
 pnpm run build
 
-# Preview production build
-pnpm run preview
+# Start production server serving dist/ + Socket.IO
+pnpm start
 ```
 
-## Verification Tests
+## Game Modes
 
-```bash
-# Phase 1 physics, terrain alignment, movement, camera & restart checks
-pnpm run test:phase1
-
-# Battle Royale combat, AI, loot, parachute & zone checks
-pnpm run test:br
-```
+- **Offline Solo**: 1 human player vs 7 AI contenders on Veyron Island (no server required).
+- **Training Ground**: Offline Veyron Island movement, camera, and respawnable shooting range target practice.
+- **Online Solo / Duo / Squad**: Up to 8 connected human players via Socket.IO Matchmaking (`WAITING_AREA -> COUNTDOWN -> DEPLOYMENT -> PLAYING`), team assignments, and server-authoritative combat & results.
+- **Custom Room**: Create private rooms with 6-character codes, ready/unready checks, and host-controlled start.
 
 ## Controls
 
-### Desktop Controls
-| Action | Input |
-| :--- | :--- |
-| Move | `W` `A` `S` `D` or Arrow Keys |
-| Look | Mouse (click viewport for Pointer Lock, or click-drag fallback) |
-| Fire Weapon | `Left Click` or `F` |
-| Aim Down Sights (ADS) | `Right Click` (hold) or `C` (toggle) |
-| Sprint | `Left Shift` |
-| Jump / Cut Chute | `Space` |
-| Switch Camera (TPS/FPS) | `V` |
-| Adjust TPS Camera Distance | `Mouse Wheel` (or Settings slider) |
-| Reload | `R` |
-| Pick Up Nearby Loot | `E` |
-| Switch Weapons | `1` / `2` / `Q` |
-| Use Medkit / Shield Cell | `H` / `G` |
-| Pause / Resume | `ESC` |
+### Desktop
+- `WASD` / Arrows: Move · `Left Shift`: Sprint · `Space`: Jump / Cut Chute
+- `Mouse` (Pointer Lock or drag): Look · `Left Click` / `F`: Fire · `Right Click` / `C`: Aim (ADS)
+- `V`: Switch TPS/FPS Camera · `Mouse Wheel`: TPS Camera Distance
+- `R`: Reload · `E`: Pick up Loot · `1` / `2` / `Q`: Switch Weapon · `H` / `G`: Medkit / Shield · `ESC`: Pause
 
-### Mobile / Android Controls
-- **Left Half**: Virtual Analog Joystick (movement)
-- **Right Half**: Touch-drag anywhere above action buttons to look/aim
-- **Right Cluster**: `FIRE`, `AIM`, `JMP`, `RUN` (sprint toggle), `RLD`, `CAM` (TPS/FPS switch)
-- **Top Bar**: `VOL`/`MUTE` quick toggle, Pause button (`II`), and tappable bottom weapon slots / medkit / shield buttons.
+### Mobile / Android
+- Left Virtual Joystick (Move) · Right-Side Touch Drag (Look) · `FIRE`, `AIM`, `JMP`, `RUN`, `RLD`, `CAM` · Top HUD `VOL`/`MUTE` & Pause (`II`).
 
-## Running in Google Colab
+## Deployment
 
-Open [`LAST_ZONE_Colab.ipynb`](./LAST_ZONE_Colab.ipynb) in Google Colab to install Node.js + `pnpm`, upload `last-zone-v1.0.zip`, run automated physics/BR verification + production build, capture headless Chromium WebGL screenshots, and play the live build over Colab's proxy or a public tunnel.
+- **Render (Node Web Service — Frontend + Socket.IO)**: Managed by [`render.yaml`](./render.yaml) (`pnpm install && pnpm test && pnpm run build`, start `pnpm start`, health check `/api/health`).
+- **GitHub Pages (Static Offline + Custom Server URL)**: Automated via `.github/workflows/deploy.yml` (Note: GitHub Pages serves static assets only; connect to an external Node server in Settings > Server URL for online multiplayer).

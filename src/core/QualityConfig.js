@@ -33,10 +33,13 @@ export function loadUserSettings(defaultIsMobile) {
     mouseSensitivity: 0.0022,
     mobileSensitivity: 0.0042,
     tpsDistance: 4.2,
-    masterVolume: 0.7,
+    masterVolume: 0.75,
+    musicVolume: 0.55,
+    sfxVolume: 0.85,
     muted: false,
     autoLoot: true,
     touchOverride: 'auto',
+    serverUrl: '',
   };
 
   try {
