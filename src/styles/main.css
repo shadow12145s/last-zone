@@ -1017,22 +1017,255 @@ body,
   border-radius: 4px;
 }
 
-/* 3D Lobby Panel */
-.lobby-slots-panel {
+/* 3D Multiplayer Lobby (Scenic Squad Overlook UI) */
+.ros-lobby-topbar {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ros-top-left,
+.ros-top-right {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ros-top-right {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.ros-room-pill {
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+
+.ros-room-title {
+  font-size: clamp(14px, 2.2vw, 19px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.ros-top-row,
+.ros-top-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ros-top-link {
+  background: rgba(11, 16, 23, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  color: #f3f6fa;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.ros-invite-btn {
+  background: rgba(220, 38, 38, 0.92);
+  border: 1px solid rgba(252, 165, 165, 0.5);
+  border-radius: 6px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 6px 11px;
+  cursor: pointer;
+}
+
+.ros-badge-btn {
+  background: rgba(11, 16, 23, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  border-radius: 6px;
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.ros-badge-btn.active {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: #facc15;
+}
+
+.ros-left-rail {
   pointer-events: auto;
   position: absolute;
-  right: max(14px, env(safe-area-inset-right));
-  top: 86px;
-  width: min(320px, calc(100vw - 28px));
-  max-height: calc(100vh - 175px);
-  overflow-y: auto;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 14px;
-  padding: 12px;
+  left: max(12px, env(safe-area-inset-left));
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.ros-rail-btn {
+  width: 58px;
+  padding: 10px 4px;
+  background: rgba(11, 16, 23, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  color: #f3f6fa;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+.ros-rail-btn:hover {
+  border-color: #facc15;
+  color: #facc15;
+}
+
+.ros-slots-drawer {
+  pointer-events: auto;
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  top: 82px;
+  width: min(260px, calc(100vw - 92px));
+  max-height: 240px;
+  overflow-y: auto;
+  background: rgba(11, 16, 23, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.slots-close-tag {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.ros-bottom-left {
+  pointer-events: auto;
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  max-width: 44vw;
+}
+
+.ros-chat-pill {
+  background: rgba(11, 16, 23, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ros-chat-tag {
+  color: #38bdf8;
+  font-weight: 900;
+}
+
+.ros-chat-msg {
+  color: #e2e8f0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.ros-bottom-right {
+  pointer-events: auto;
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+}
+
+.ros-cam-switch {
+  display: flex;
+  background: rgba(11, 16, 23, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.ros-cam-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 900;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.ros-cam-btn.active {
+  background: #facc15;
+  color: #111827;
+}
+
+.ros-yellow-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.ros-yellow-pill {
+  background: linear-gradient(180deg, #fde047, #eab308);
+  color: #111827;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 5px 10px;
+  border-radius: 4px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.ros-ready-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ros-silver-btn {
+  background: linear-gradient(180deg, #f8fafc, #94a3b8);
+  border: 1px solid #ffffff;
+  border-radius: 5px;
+  color: #0f172a;
+  font-size: clamp(14px, 2.2vw, 18px);
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  padding: 10px 20px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.ros-gold-start-btn {
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  border: 1px solid #fde68a;
+  border-radius: 5px;
+  color: #111827;
+  font-size: clamp(13px, 2vw, 16px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  padding: 10px 18px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(245, 158, 11, 0.35);
+}
+.ros-gold-start-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .slots-header {
@@ -1586,6 +1819,11 @@ body,
   .br-cards-row { grid-template-columns: repeat(5, minmax(132px, 1fr)); gap: 8px; }
   .br-poster-card { height: 225px; }
   .br-card-title { font-size: 14px; }
+
+  .ros-bottom-left { display: none; }
+  .ros-slots-drawer { max-height: 170px; width: 215px; top: 88px; }
+  .ros-rail-btn { width: 48px; padding: 8px 2px; font-size: 9px; }
+  .ros-silver-btn, .ros-gold-start-btn { padding: 8px 12px; font-size: 12px; }
 
   .lobby-slots-panel {
     width: min(265px, calc(100vw - 24px));

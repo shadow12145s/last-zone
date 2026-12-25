@@ -77,6 +77,21 @@ export class UIManager {
       lobbyCodeText: document.getElementById('lobby-code-text'),
       btnLobbyInvite: document.getElementById('btn-lobby-invite'),
       btnLobbyLeave: document.getElementById('btn-lobby-leave'),
+      btnLobbySettings: document.getElementById('btn-lobby-settings'),
+      btnLobbyEvents: document.getElementById('btn-lobby-events'),
+      btnLobbyShop: document.getElementById('btn-lobby-shop'),
+      btnLobbySlotsToggle: document.getElementById('btn-lobby-slots-toggle'),
+      btnLobbyStore: document.getElementById('btn-lobby-store'),
+      btnLobbyLooks: document.getElementById('btn-lobby-looks'),
+      btnLobbyGear: document.getElementById('btn-lobby-gear'),
+      btnLobbyNews: document.getElementById('btn-lobby-news'),
+      lobbySlotsDrawer: document.getElementById('lobby-slots-drawer'),
+      lobbyDrawerClose: document.getElementById('lobby-drawer-close'),
+      lobbyStatusLine: document.getElementById('lobby-status-line'),
+      btnLobbyTps: document.getElementById('btn-lobby-tps'),
+      btnLobbyFps: document.getElementById('btn-lobby-fps'),
+      lobbyPillMode: document.getElementById('lobby-pill-mode'),
+      lobbyPillNet: document.getElementById('lobby-pill-net'),
       lobbySlotCount: document.getElementById('lobby-slot-count'),
       lobbyRoster: document.getElementById('lobby-roster'),
       lobbyTeamRow: document.getElementById('lobby-team-row'),
@@ -255,6 +270,39 @@ export class UIManager {
     this.elements.btnLobbyLaunch?.addEventListener('click', clickWrap(handlers.onStartLobbyMatch));
     this.elements.btnLobbyLeave?.addEventListener('click', clickWrap(handlers.onLeaveLobby));
     this.elements.btnLobbyInvite?.addEventListener('click', clickWrap(handlers.onCopyInvite));
+    this.elements.btnLobbySettings?.addEventListener('click', () => {
+      handlers.onUiClick?.();
+      this.syncSettingsControls(this.quality.settings);
+      this.elements.settingsScreen?.classList.add('active');
+    });
+    this.elements.btnLobbyEvents?.addEventListener('click', clickWrap(() => this.openDrawer('EVENTS')));
+    this.elements.btnLobbyShop?.addEventListener('click', clickWrap(() => this.openDrawer('SHOP')));
+    this.elements.btnLobbyStore?.addEventListener('click', clickWrap(() => this.openDrawer('SHOP')));
+    this.elements.btnLobbyLooks?.addEventListener('click', clickWrap(() => this.openDrawer('CHARACTER')));
+    this.elements.btnLobbyGear?.addEventListener('click', clickWrap(() => this.openDrawer('INVENTORY')));
+    this.elements.btnLobbyNews?.addEventListener('click', clickWrap(() => this.openDrawer('NEWS')));
+
+    const toggleSlotsDrawer = () => {
+      handlers.onUiClick?.();
+      const hidden = this.elements.lobbySlotsDrawer?.classList.toggle('hidden');
+      this.elements.btnLobbySlotsToggle?.classList.toggle('active', !hidden);
+    };
+    this.elements.btnLobbySlotsToggle?.addEventListener('click', toggleSlotsDrawer);
+    this.elements.lobbyDrawerClose?.addEventListener('click', toggleSlotsDrawer);
+
+    this.elements.btnLobbyTps?.addEventListener('click', () => {
+      handlers.onUiClick?.();
+      handlers.onSetCameraMode?.('TPS');
+      this.elements.btnLobbyTps.classList.add('active');
+      this.elements.btnLobbyFps?.classList.remove('active');
+    });
+    this.elements.btnLobbyFps?.addEventListener('click', () => {
+      handlers.onUiClick?.();
+      handlers.onSetCameraMode?.('FPS');
+      this.elements.btnLobbyFps.classList.add('active');
+      this.elements.btnLobbyTps?.classList.remove('active');
+    });
+
     this.elements.btnMmCancel?.addEventListener('click', clickWrap(handlers.onCancelMatchmaking));
 
     this.elements.btnResume?.addEventListener('click', clickWrap(handlers.onResume));
@@ -528,11 +576,24 @@ export class UIManager {
         : `OFFLINE ${room?.mode || 'SOLO'} STAGING`;
     }
     if (this.elements.lobbySlotCount) {
-      this.elements.lobbySlotCount.textContent = `${occupied} / ${maxSlots}`;
+      this.elements.lobbySlotCount.textContent = `${occupied}/${maxSlots}`;
+    }
+    if (this.elements.lobbyPillMode) {
+      this.elements.lobbyPillMode.textContent = room?.mode || this.selectedMode;
+    }
+    if (this.elements.lobbyPillNet) {
+      this.elements.lobbyPillNet.textContent = isOnline ? 'ONLINE' : 'OFFLINE';
+    }
+    if (this.elements.lobbyStatusLine) {
+      this.elements.lobbyStatusLine.textContent = isOnline
+        ? `Room ${room?.roomCode || ''} • ${occupied}/8 connected on Veyron Island`
+        : `${room?.mode || 'OFFLINE'} Staging • Press START MATCH to deploy`;
     }
 
     this.elements.lobbyCodeChip?.classList.toggle('hidden', !isOnline || !room?.roomCode);
-    this.elements.btnLobbyInvite?.classList.toggle('hidden', !isOnline || !room?.roomCode);
+    if (this.elements.btnLobbyInvite) {
+      this.elements.btnLobbyInvite.classList.toggle('hidden', !isOnline && occupied < 1);
+    }
     if (this.elements.lobbyCodeText && room?.roomCode) {
       this.elements.lobbyCodeText.textContent = room.roomCode;
     }

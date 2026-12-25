@@ -105,6 +105,7 @@ export class GameEngine {
 
     this._unsubscribeState = this.stateManager.subscribe((nextState) => {
       this.uiManager.applyGameState(nextState);
+      this.lobbyStage?.setWideSquadView(nextState === GameState.LOBBY);
       this._syncMusicForState(nextState);
     });
 
@@ -157,6 +158,11 @@ export class GameEngine {
       onJoinCustomRoom: (code) => this._joinOnlineRoom(code),
       onToggleReady: () => this._toggleLobbyReady(),
       onSelectTeam: (teamId) => this.netClient.selectTeam(teamId),
+      onSetCameraMode: (mode) => {
+        if (this.cameraManager && this.cameraManager.mode !== mode) {
+          this.toggleCamera();
+        }
+      },
       onStartLobbyMatch: () => this._startFromLobby(),
       onLeaveLobby: () => this.leaveLobby(),
       onCopyInvite: () => this._copyInviteCode(),

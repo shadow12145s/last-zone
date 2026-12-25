@@ -242,42 +242,84 @@
         </div>
       </div>
 
-      <!-- Full 3D Multiplayer / Offline Lobby Overlay -->
+      <!-- Full 3D Multiplayer / Offline Lobby Overlay (Scenic Squad Lineup UI) -->
       <div id="screen-lobby" class="stage-overlay">
-        <header class="stage-topbar">
-          <div class="lobby-room-badge">
-            <span id="lobby-mode-tag" class="brand-kicker">VEYRON ISLAND // LOBBY</span>
-            <h2 id="lobby-title" class="logo-wordmark">ROOM: OFFLINE</h2>
-          </div>
-
-          <div class="lobby-top-actions">
+        <!-- Top Bar -->
+        <header class="ros-lobby-topbar">
+          <div class="ros-top-left">
+            <div class="lobby-room-badge ros-room-pill">
+              <span id="lobby-mode-tag" class="brand-kicker">VEYRON ISLAND // LOBBY</span>
+              <h2 id="lobby-title" class="ros-room-title">ROOM: OFFLINE</h2>
+            </div>
             <span id="lobby-code-chip" class="stat-pill hidden">
               <span class="stat-k">CODE</span>
               <strong id="lobby-code-text">------</strong>
             </span>
-            <button id="btn-lobby-invite" class="btn btn-secondary btn-sm hidden" type="button">COPY INVITE</button>
-            <button id="btn-lobby-leave" class="btn btn-ghost btn-sm" type="button">LEAVE LOBBY</button>
+          </div>
+
+          <div class="ros-top-right">
+            <div class="ros-top-row">
+              <button id="btn-lobby-settings" class="ros-top-link" type="button">Settings</button>
+              <button id="btn-lobby-leave" class="ros-top-link" type="button">Leave Team</button>
+              <button id="btn-lobby-invite" class="ros-invite-btn" type="button">
+                + Invite <strong id="lobby-slot-count">1/8</strong>
+              </button>
+            </div>
+            <div class="ros-top-badges">
+              <button id="btn-lobby-events" class="ros-badge-btn" type="button">EVENTS</button>
+              <button id="btn-lobby-shop" class="ros-badge-btn" type="button">ARMORY</button>
+              <button id="btn-lobby-slots-toggle" class="ros-badge-btn active" type="button">SLOTS</button>
+            </div>
           </div>
         </header>
 
-        <aside class="lobby-slots-panel">
+        <!-- Left Edge Icon Rail -->
+        <nav class="ros-left-rail" aria-label="Lobby Quick Actions">
+          <button id="btn-lobby-store" class="ros-rail-btn" type="button">STORE</button>
+          <button id="btn-lobby-looks" class="ros-rail-btn" type="button">LOOKS</button>
+          <button id="btn-lobby-gear" class="ros-rail-btn" type="button">GEAR</button>
+          <button id="btn-lobby-news" class="ros-rail-btn" type="button">NEWS</button>
+        </nav>
+
+        <!-- Compact Collapsible 8-Slot Roster & Team Selector -->
+        <aside id="lobby-slots-drawer" class="ros-slots-drawer">
           <div class="slots-header">
-            <span>PLAYER SLOTS</span>
-            <strong id="lobby-slot-count">1 / 8</strong>
+            <span>CONNECTED SLOTS (MAX 8)</span>
+            <span id="lobby-drawer-close" class="slots-close-tag">HIDE</span>
           </div>
           <div id="lobby-roster" class="lobby-slots-list"></div>
-
           <div id="lobby-team-row" class="lobby-team-row hidden">
             <span>TEAM SELECT:</span>
             <div id="lobby-team-buttons" class="team-btn-group"></div>
           </div>
-
           <p id="lobby-feedback" class="status-feedback hidden"></p>
         </aside>
 
-        <footer class="lobby-bottom-bar">
-          <button id="btn-lobby-ready" class="btn btn-secondary" type="button">READY</button>
-          <button id="btn-lobby-launch" class="btn btn-primary" type="button">START MATCH</button>
+        <!-- Bottom-Left Room Status Feed -->
+        <div class="ros-bottom-left">
+          <div class="ros-chat-pill">
+            <span class="ros-chat-tag">LOBBY</span>
+            <span id="lobby-status-line" class="ros-chat-msg">Waiting for players on Veyron Island...</span>
+          </div>
+        </div>
+
+        <!-- Bottom-Right Camera Toggle, Yellow Mode Pills & Metallic READY / START -->
+        <footer class="ros-bottom-right">
+          <div class="ros-cam-switch">
+            <button id="btn-lobby-tps" class="ros-cam-btn active" type="button">TPS</button>
+            <button id="btn-lobby-fps" class="ros-cam-btn" type="button">FPS</button>
+          </div>
+
+          <div class="ros-yellow-pills">
+            <span id="lobby-pill-mode" class="ros-yellow-pill">SOLO</span>
+            <span class="ros-yellow-pill">Veyron Island</span>
+            <span id="lobby-pill-net" class="ros-yellow-pill">OFFLINE</span>
+          </div>
+
+          <div class="ros-ready-row">
+            <button id="btn-lobby-ready" class="ros-silver-btn" type="button">READY</button>
+            <button id="btn-lobby-launch" class="ros-gold-start-btn" type="button">START MATCH</button>
+          </div>
         </footer>
       </div>
 
