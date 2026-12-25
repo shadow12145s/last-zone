@@ -18,6 +18,9 @@ export class CombatEffectsManager {
     this._sparks = [];
     this._sparkCursor = 0;
 
+    this._rings = [];
+    this._ringCursor = 0;
+
     this._muzzleFlash = null;
     this._muzzleLight = null;
     this._muzzleLife = 0;
@@ -30,6 +33,7 @@ export class CombatEffectsManager {
   init() {
     this._tracers = [];
     this._sparks = [];
+    this._rings = [];
     this._root.clear();
 
     const tracerGeo = new THREE.CylinderGeometry(0.024, 0.024, 1, 4);
@@ -72,6 +76,23 @@ export class CombatEffectsManager {
         life: 0,
         maxLife: 0.25,
       });
+    }
+
+    // Pooled expanding impact shockwave rings (non-allocating VFX layer)
+    const ringGeo = new THREE.RingGeometry(0.18, 0.34, 16);
+    ringGeo.rotateX(-Math.PI * 0.5);
+    for (let i = 0; i < 12; i += 1) {
+      const rMat = new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const rMesh = new THREE.Mesh(ringGeo, rMat);
+      rMesh.visible = false;
+      this._root.add(rMesh);
+      this._rings.push({ mesh: rMesh, life: 0, maxLife: 0.28 });
     }
 
     this.sceneManager.addWorldObject(this._root);
@@ -127,6 +148,17 @@ export class CombatEffectsManager {
         (Math.random() - 0.5) * 7
       );
     }
+
+    if (this._rings.length > 0) {
+      const r = this._rings[this._ringCursor];
+      this._ringCursor = (this._ringCursor + 1) % this._rings.length;
+      r.mesh.position.set(pos.x, pos.y + 0.08, pos.z);
+      r.mesh.material.color.setHex(colorHex);
+      r.mesh.material.opacity = 0.88;
+      r.mesh.scale.setScalar(0.5);
+      r.mesh.visible = true;
+      r.life = r.maxLife;
+    }
   }
 
   update(dt) {
@@ -159,11 +191,25 @@ export class CombatEffectsManager {
       s.mesh.position.addScaledVector(s.vel, dt);
       s.mesh.scale.setScalar(Math.max(0.1, s.life / s.maxLife));
     }
+
+    for (let i = 0; i < this._rings.length; i += 1) {
+      const r = this._rings[i];
+      if (!r.mesh.visible) continue;
+      r.life -= dt;
+      if (r.life <= 0) {
+        r.mesh.visible = false;
+        continue;
+      }
+      const p = 1 - r.life / r.maxLife;
+      r.mesh.scale.setScalar(0.5 + p * 3.4);
+      r.mesh.material.opacity = (1 - p) * 0.85;
+    }
   }
 
   dispose() {
     this._tracers = [];
     this._sparks = [];
+    this._rings = [];
     if (this._root.parent) {
       this._root.parent.remove(this._root);
     }

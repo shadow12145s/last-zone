@@ -40,6 +40,7 @@ export class EnvironmentManager {
     this._buildInstancedTrees();
     this._buildInstancedRocks();
     this._buildInstancedGrass();
+    this._buildAmbientBirds();
     this.physicsManager.commitWorld();
   }
 
@@ -715,6 +716,27 @@ export class EnvironmentManager {
       roughness: 0.92,
       flatShading: true,
     });
+    // Zero-cost vertex wind-sway shader (per shader-cookbook.md)
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = { value: 0 };
+      mat.userData.shader = shader;
+      shader.vertexShader =
+        'uniform float uTime;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           #ifdef USE_INSTANCING
+             float wPhase = instanceMatrix[3].x + instanceMatrix[3].z;
+           #else
+             float wPhase = 0.0;
+           #endif
+           float wH = max(position.y + 0.45, 0.0);
+           transformed.x += sin(uTime * 1.9 + wPhase) * 0.1 * wH;
+           transformed.z += cos(uTime * 1.4 + wPhase) * 0.06 * wH;`
+        );
+    };
+    mat.customProgramCacheKey = () => 'lz-grass-wind-sway';
+    this._grassMat = mat;
     const inst = new THREE.InstancedMesh(geo, mat, tufts.length);
     inst.castShadow = false;
     inst.receiveShadow = true;
@@ -731,7 +753,48 @@ export class EnvironmentManager {
     this._root.add(inst);
   }
 
+  _buildAmbientBirds() {
+    const birdGeo = new THREE.ConeGeometry(0.28, 1.15, 3);
+    birdGeo.rotateX(Math.PI * 0.5);
+    birdGeo.scale(2.8, 0.22, 0.9);
+    const birdMat = new THREE.MeshBasicMaterial({
+      color: getActiveMapId() === 'REDROCK_CANYON' ? 0x451a03 : 0xf1f5f9,
+    });
+    const count = 14;
+    const mesh = new THREE.InstancedMesh(birdGeo, birdMat, count);
+    mesh.frustumCulled = false;
+    this._birds = [];
+    for (let i = 0; i < count; i += 1) {
+      this._birds.push({
+        radius: 34 + (i % 5) * 14,
+        speed: 0.12 + (i % 4) * 0.04,
+        phase: (i / count) * Math.PI * 2,
+        height: 28 + (i % 4) * 7,
+      });
+    }
+    this._birdMesh = mesh;
+    this._birdDummy = new THREE.Object3D();
+    this._root.add(mesh);
+  }
+
   update(elapsedTime) {
+    if (this._grassMat?.userData?.shader?.uniforms?.uTime) {
+      this._grassMat.userData.shader.uniforms.uTime.value = elapsedTime;
+    }
+    if (this._birdMesh && this._birds) {
+      for (let i = 0; i < this._birds.length; i += 1) {
+        const b = this._birds[i];
+        const a = b.phase + elapsedTime * b.speed;
+        const x = Math.cos(a) * b.radius;
+        const z = Math.sin(a) * b.radius;
+        const y = b.height + Math.sin(elapsedTime * 1.6 + b.phase) * 1.4;
+        this._birdDummy.position.set(x, y, z);
+        this._birdDummy.rotation.set(0, -a, Math.sin(elapsedTime * 5 + i) * 0.22);
+        this._birdDummy.updateMatrix();
+        this._birdMesh.setMatrixAt(i, this._birdDummy.matrix);
+      }
+      this._birdMesh.instanceMatrix.needsUpdate = true;
+    }
     if (this._waterMesh) {
       this._waterMesh.position.y =
         ISLAND_CONFIG.waterLevel + Math.sin(elapsedTime * 1.15) * 0.06;
@@ -747,6 +810,9 @@ export class EnvironmentManager {
 
   dispose() {
     this._waterMesh = null;
+    this._grassMat = null;
+    this._birdMesh = null;
+    this._birds = null;
     this._turbineRotors = [];
     this._buildingObstructions = [];
     if (this._root.parent) {

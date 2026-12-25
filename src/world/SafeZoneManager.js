@@ -48,14 +48,41 @@ export class SafeZoneManager {
 
     this._planNextTarget();
 
-    // Translucent cylindrical storm barrier
+    // Animated scrolling energy-band storm barrier (NaN-safe HDR emissive shader)
     const geo = new THREE.CylinderGeometry(1, 1, 110, 56, 1, true);
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0x3b82f6,
+    const mat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.28,
       side: THREE.DoubleSide,
       depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(0x3b82f6) },
+        uBaseAlpha: { value: 0.28 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uBaseAlpha;
+        varying vec2 vUv;
+        void main() {
+          float h = clamp(vUv.y, 0.0, 1.0);
+          float fadeTop = 1.0 - smoothstep(0.18, 1.0, h);
+          float groundRim = 1.0 - smoothstep(0.0, 0.09, h);
+          float scroll = fract(vUv.y * 14.0 - uTime * 0.45);
+          float scan = smoothstep(0.42, 0.5, scroll) * smoothstep(0.58, 0.5, scroll);
+          float stripe = smoothstep(0.46, 0.5, fract(vUv.x * 48.0)) * smoothstep(0.54, 0.5, fract(vUv.x * 48.0));
+          float alpha = clamp(uBaseAlpha * fadeTop + groundRim * 0.52 + scan * 0.18 + stripe * 0.07 * fadeTop, 0.0, 0.85);
+          vec3 col = uColor * (0.95 + groundRim * 1.45 + scan * 0.7);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     });
 
     this._wallMesh = new THREE.Mesh(geo, mat);
@@ -141,11 +168,13 @@ export class SafeZoneManager {
     if (this._wallMesh) {
       this._wallMesh.position.set(this.currentX, 42, this.currentZ);
       this._wallMesh.scale.set(Math.max(1, this.currentRadius), 1, Math.max(1, this.currentRadius));
-      this._wallMesh.material.color.setHex(
-        this.state === 'SHRINKING' ? 0xef4444 : 0x3b82f6
-      );
-      this._wallMesh.material.opacity =
-        (this.state === 'SHRINKING' ? 0.34 : 0.24) + Math.sin(this._pulseElapsed * 3.5) * 0.05;
+      const u = this._wallMesh.material?.uniforms;
+      if (u) {
+        u.uTime.value = this._pulseElapsed;
+        u.uColor.value.setHex(this.state === 'SHRINKING' ? 0xef4444 : 0x3b82f6);
+        u.uBaseAlpha.value =
+          (this.state === 'SHRINKING' ? 0.34 : 0.24) + Math.sin(this._pulseElapsed * 3.5) * 0.05;
+      }
     }
 
     if (this._ringMesh) {
