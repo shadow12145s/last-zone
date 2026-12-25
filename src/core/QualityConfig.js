@@ -39,6 +39,13 @@ export function loadUserSettings(defaultIsMobile) {
     muted: false,
     autoLoot: true,
     touchOverride: 'auto',
+    aimAssist: 'MEDIUM',
+    hudScale: 1.0,
+    hudOpacity: 1.0,
+    hudLayout: 'DEFAULT',
+    crosshairStyle: 'TACTICAL',
+    crosshairColor: '#ffffff',
+    dualSideCamera: true,
     serverUrl: '',
   };
 

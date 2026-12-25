@@ -2128,6 +2128,11 @@ select:focus-visible {
   height: 24px;
   transform: translate(-50%, -50%);
   transition: width 0.1s ease, height 0.1s ease, opacity 0.12s ease;
+  --ch-color: #ffffff;
+}
+
+.crosshair.assist-lock {
+  --ch-color: #f59e0b;
 }
 
 .crosshair.ads {
@@ -2144,11 +2149,37 @@ select:focus-visible {
   opacity: 0.4;
 }
 
-.ch-tick { position: absolute; background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 3px rgba(0, 0, 0, 0.85); }
+.ch-tick { position: absolute; background: var(--ch-color); box-shadow: 0 0 3px rgba(0, 0, 0, 0.85); }
 .ch-top { width: 2px; height: 5px; left: 50%; top: 0; transform: translateX(-50%); }
 .ch-bottom { width: 2px; height: 5px; left: 50%; bottom: 0; transform: translateX(-50%); }
 .ch-left { width: 5px; height: 2px; top: 50%; left: 0; transform: translateY(-50%); }
 .ch-right { width: 5px; height: 2px; top: 50%; right: 0; transform: translateY(-50%); }
+.ch-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ch-color);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+  display: none;
+}
+.ch-ring {
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  border: 2px solid var(--ch-color);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.65);
+  display: none;
+}
+.crosshair.style-dot .ch-tick { display: none; }
+.crosshair.style-dot .ch-dot { display: block; width: 5px; height: 5px; }
+.crosshair.style-circle .ch-tick { display: none; }
+.crosshair.style-circle .ch-ring { display: block; }
+.crosshair.style-circle .ch-dot { display: block; width: 3px; height: 3px; }
+.crosshair.assist-lock .ch-dot { display: block; background: #fbbf24; }
 
 @keyframes lowHpPulse {
   0%, 100% { border-color: rgba(239, 68, 68, 0.4); }
@@ -2371,9 +2402,32 @@ select:focus-visible {
   white-space: nowrap;
 }
 
-/* Mobile Touch Controls */
+/* Mobile Touch Controls + Dual-Side Camera Drag + Customizable HUD */
+.hud {
+  --hud-scale: 1;
+  --hud-opacity: 1;
+}
+.hud-top-left,
+.fn-minimap-cluster,
+.ros-combat-dock,
+.touch-actions,
+.joystick-base {
+  opacity: var(--hud-opacity);
+}
+.ros-combat-dock {
+  transform: translateX(-50%) scale(var(--hud-scale));
+  transform-origin: bottom center;
+}
+.touch-actions {
+  transform: scale(var(--hud-scale));
+  transform-origin: bottom right;
+}
+.joystick-base {
+  transform: scale(var(--hud-scale));
+  transform-origin: bottom left;
+}
 .touch-controls { position: absolute; inset: 0; pointer-events: none; touch-action: none; }
-.joystick-zone { position: absolute; left: 0; bottom: 0; width: 38%; height: 48%; pointer-events: auto; touch-action: none; }
+.joystick-zone { position: absolute; left: 0; bottom: 0; width: 42%; height: 48%; pointer-events: auto; touch-action: none; z-index: 1; }
 .joystick-base {
   position: absolute;
   left: max(18px, env(safe-area-inset-left));
@@ -2394,8 +2448,32 @@ select:focus-visible {
   background: rgba(245, 158, 11, 0.85);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
+.camera-drag-zone-left { position: absolute; left: 0; top: 52px; bottom: 48%; width: 46%; pointer-events: auto; touch-action: none; z-index: 0; }
+.camera-drag-zone { position: absolute; right: 0; top: 52px; bottom: 0; width: 54%; pointer-events: auto; touch-action: none; z-index: 0; }
 
-.camera-drag-zone { position: absolute; right: 0; top: 52px; bottom: 0; width: 56%; pointer-events: auto; touch-action: none; }
+/* Mirrored Left-Handed Touch Layout */
+.touch-controls.layout-left .joystick-zone {
+  left: auto;
+  right: 0;
+}
+.touch-controls.layout-left .joystick-base {
+  left: auto;
+  right: max(18px, env(safe-area-inset-right));
+  transform-origin: bottom right;
+}
+.touch-controls.layout-left .camera-drag-zone-left {
+  left: auto;
+  right: 0;
+}
+.touch-controls.layout-left .camera-drag-zone {
+  right: auto;
+  left: 0;
+}
+.touch-controls.layout-left .touch-actions {
+  right: auto;
+  left: max(14px, env(safe-area-inset-left));
+  transform-origin: bottom left;
+}
 .touch-actions {
   position: absolute;
   right: max(14px, env(safe-area-inset-right));

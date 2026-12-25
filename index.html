@@ -517,6 +517,47 @@
               </select>
             </label>
             <label class="setting-row">
+              <span>Aim Assist</span>
+              <select id="setting-aim-assist" class="setting-select">
+                <option value="OFF">OFF</option>
+                <option value="LOW">LOW</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="HIGH">HIGH</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>HUD Layout</span>
+              <select id="setting-hud-layout" class="setting-select">
+                <option value="DEFAULT">DEFAULT (L-Joy)</option>
+                <option value="LEFT_HANDED">MIRROR (R-Joy)</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>HUD Scale</span>
+              <input id="setting-hud-scale" type="range" min="0.75" max="1.25" step="0.05" />
+            </label>
+            <label class="setting-row">
+              <span>HUD Opacity</span>
+              <input id="setting-hud-opacity" type="range" min="0.4" max="1" step="0.05" />
+            </label>
+            <label class="setting-row">
+              <span>Crosshair Style</span>
+              <select id="setting-crosshair-style" class="setting-select">
+                <option value="TACTICAL">TACTICAL</option>
+                <option value="DOT">DOT</option>
+                <option value="CIRCLE">CIRCLE</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Crosshair Color</span>
+              <select id="setting-crosshair-color" class="setting-select">
+                <option value="#ffffff">WHITE</option>
+                <option value="#38bdf8">CYAN</option>
+                <option value="#22c55e">GREEN</option>
+                <option value="#f59e0b">AMBER</option>
+              </select>
+            </label>
+            <label class="setting-row">
               <span>Multiplayer Server URL</span>
               <input
                 id="setting-server-url"
@@ -680,6 +721,8 @@
           <span class="ch-tick ch-bottom"></span>
           <span class="ch-tick ch-left"></span>
           <span class="ch-tick ch-right"></span>
+          <span class="ch-dot"></span>
+          <span class="ch-ring"></span>
           <span id="hitmarker" class="hitmarker"></span>
         </div>
 
@@ -742,6 +785,7 @@
             </div>
           </div>
 
+          <div id="camera-drag-zone-left" class="camera-drag-zone-left"></div>
           <div id="camera-drag-zone" class="camera-drag-zone"></div>
 
           <div class="touch-actions">

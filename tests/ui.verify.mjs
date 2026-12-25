@@ -36,9 +36,16 @@ assert(css.includes(':focus-visible'), 'Missing :focus-visible keyboard accessib
 assert(css.includes('min-width: 44px; min-height: 44px;'), 'Missing >= 44px mobile touch target sizing');
 assert(css.includes('font-variant-numeric: tabular-nums;'), 'Missing tabular-nums width stability');
 
-console.log('4. Checking InputManager stuck-input lifecycle guards...');
+console.log('4. Checking InputManager stuck-input lifecycle guards & dual-side camera drag...');
 assert(inputJs.includes('visibilitychange'), 'Missing visibilitychange reset guard');
 assert(inputJs.includes('lostpointercapture'), 'Missing lostpointercapture guard on touch controls');
+assert(inputJs.includes('cameraDragZoneLeft'), 'Missing left-side camera drag zone binding');
+assert(html.includes('id="setting-aim-assist"'), 'Missing Aim Assist selector');
+assert(html.includes('id="setting-hud-layout"'), 'Missing HUD Layout selector');
+assert(html.includes('id="setting-hud-scale"'), 'Missing HUD Scale slider');
+assert(html.includes('id="setting-hud-opacity"'), 'Missing HUD Opacity slider');
+assert(css.includes('.touch-controls.layout-left'), 'Missing mirrored left-handed HUD layout CSS');
+assert(css.includes('.crosshair.assist-lock'), 'Missing Aim Assist crosshair lock indicator CSS');
 
 console.log('5. Checking MinimapRenderer renders ZoneDevices & SafeZone safely...');
 const mockCtx = {

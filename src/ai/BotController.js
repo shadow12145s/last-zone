@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../world/TerrainNoise.js';
 import { WeaponDefs, WEAPON_IDS, createWeaponInstance } from '../weapons/WeaponDefs.js';
+import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 import { LootType } from '../world/LootManager.js';
 
 const CAPSULE_RADIUS = 0.4;
@@ -51,15 +52,21 @@ export class BotController {
     this._controller = null;
 
     this._aiState = 'LOOT';
+    this._role = ['RUSHER', 'FLANKER', 'TACTICAL'][id % 3];
     this._decisionTimer = 0;
     this._strafeDir = 1;
     this._strafeTimer = 0;
+    this._burstRemaining = 0;
+    this._burstPauseTimer = 0;
+    this._jumpDodgeTimer = 1.6 + Math.random() * 2.5;
     this._stuckTimer = 0;
     this._lastCheckPos = new THREE.Vector3();
     this._targetPos = new THREE.Vector3();
     this._targetEnemy = null;
     this._animPhase = Math.random() * Math.PI * 2;
     this._scanOffset = id % 3;
+    this._desiredYaw = 0;
+    this._retreatTimer = 0;
 
     this._root = new THREE.Group();
     this._root.name = `Bot_${callsign}`;
@@ -91,10 +98,11 @@ export class BotController {
     this._lastCheckPos.copy(this.position);
     this._targetPos.set(x + (Math.random() - 0.5) * 18, groundY, z + (Math.random() - 0.5) * 18);
 
-    // Give bots a starter sidearm/SMG or rifle after landing so combat starts briskly,
-    // while still actively looting upgrades/meds
-    this.weapon = createWeaponInstance(WEAPON_IDS[this.id % 2 === 0 ? 0 : 1]);
-    this.weapon.mag = Math.floor(this.weapon.mag * 0.7);
+    // Give bots a realistic varied starter weapon (AR, SMG, BURST, LMG, PISTOL)
+    const starterPool = ['AR', 'SMG', 'BURST', 'AR', 'LMG', 'PISTOL', 'SHOTGUN'];
+    const wId = starterPool[this.id % starterPool.length] || WEAPON_IDS[0];
+    this.weapon = createWeaponInstance(wId);
+    this.weapon.mag = Math.max(4, Math.floor(this.weapon.mag * 0.8));
 
     this._buildMesh();
     this.sceneManager.addWorldObject(this._root);
@@ -143,12 +151,12 @@ export class BotController {
     this._parts.legL = makeLimb(0.22, 0.62, 0.22, matArmor, -0.15, 0.78, -0.31);
     this._parts.legR = makeLimb(0.22, 0.62, 0.22, matArmor, 0.15, 0.78, -0.31);
 
-    // Held weapon mesh
-    const gunMat = new THREE.MeshStandardMaterial({ color: 0x181e27, roughness: 0.55, flatShading: true });
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.64), gunMat);
-    gun.position.set(0, -0.38, -0.28);
-    this._parts.armR.add(gun);
-    this._gunMesh = gun;
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.4, 0.19), matArmor);
+    pack.position.set(0, 1.15, 0.24);
+    this._root.add(pack);
+
+    // Real multi-part 3D weapon model
+    this._refreshGunMesh();
 
     // Parachute canopy for deployment drop
     const chuteGroup = new THREE.Group();
@@ -160,6 +168,32 @@ export class BotController {
     chuteGroup.add(canopy);
     this._root.add(chuteGroup);
     this._chute = chuteGroup;
+  }
+
+  _refreshGunMesh() {
+    if (!this._parts.armR) return;
+    if (this._gunMesh && this._gunMesh.parent) {
+      this._gunMesh.parent.remove(this._gunMesh);
+      this._gunMesh.traverse((c) => {
+        c.geometry?.dispose?.();
+        if (Array.isArray(c.material)) c.material.forEach((m) => m?.dispose?.());
+        else c.material?.dispose?.();
+      });
+      this._gunMesh = null;
+    }
+    const wId = this.weapon?.id || 'AR';
+    const gun = buildWeaponMesh(wId);
+    gun.scale.setScalar(0.95);
+    gun.position.set(0, -0.4, -0.24);
+    this._parts.armR.add(gun);
+    this._gunMesh = gun;
+  }
+
+  _turnTowardYaw(targetYaw, dt, speed = 8.0) {
+    let diff = targetYaw - this.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.yaw += diff * Math.min(1, speed * dt);
   }
 
   get collider() {
@@ -267,20 +301,26 @@ export class BotController {
     let moveZ = 0;
 
     if (this._aiState === 'HEAL') {
-      moveSpeed = 3.2;
+      moveSpeed = 3.6;
       this.healTimer += dt;
-      if (this.healTimer >= 1.5) {
+      // Subtle strafe while healing so bots don't stand rigidly like statues
+      moveX = Math.cos(this._animPhase * 0.5) * 0.35;
+      moveZ = Math.sin(this._animPhase * 0.5) * 0.35;
+      if (this.healTimer >= 1.45) {
         this.healTimer = 0;
-        if (this.health < 65 && this.medkits > 0) {
+        if (this.health < 70 && this.medkits > 0) {
           this.medkits -= 1;
           this.health = Math.min(100, this.health + 50);
-        } else if (this.shield < 65 && this.shields > 0) {
+        } else if (this.shield < 70 && this.shields > 0) {
           this.shields -= 1;
           this.shield = Math.min(100, this.shield + 50);
         }
         this._aiState = 'ROTATE_ZONE';
       }
     }
+
+    if (this._retreatTimer > 0) this._retreatTimer -= dt;
+    if (this._burstPauseTimer > 0) this._burstPauseTimer -= dt;
 
     if (this._aiState === 'ENGAGE' && this._targetEnemy && this._targetEnemy.alive) {
       const ex = this._targetEnemy.position.x - this.position.x;
@@ -289,25 +329,53 @@ export class BotController {
       const dirX = dist > 0.01 ? ex / dist : 0;
       const dirZ = dist > 0.01 ? ez / dist : -1;
 
-      this.yaw = Math.atan2(-dirX, -dirZ);
+      this._desiredYaw = Math.atan2(-dirX, -dirZ);
+      this._turnTowardYaw(this._desiredYaw, dt, 9.5);
 
-      // Strafe and maintain ideal range
+      // Human-like strafing, flanking & retreat based on role + health
       const strafeX = -dirZ * this._strafeDir;
       const strafeZ = dirX * this._strafeDir;
-      const approach = dist > 26 ? 0.65 : dist < 10 ? -0.5 : 0;
+      const preferredDist = this._role === 'RUSHER' ? 12 : this._role === 'FLANKER' ? 20 : 28;
+      let approach = dist > preferredDist + 6 ? 0.72 : dist < preferredDist - 6 ? -0.55 : 0;
+      if (this.health < 38 || this._retreatTimer > 0) {
+        approach = -0.85;
+      }
 
-      moveX = dirX * approach + strafeX * 0.75;
-      moveZ = dirZ * approach + strafeZ * 0.75;
-      moveSpeed = 5.4;
+      moveX = dirX * approach + strafeX * (this._role === 'FLANKER' ? 0.92 : 0.72);
+      moveZ = dirZ * approach + strafeZ * (this._role === 'FLANKER' ? 0.92 : 0.72);
+      moveSpeed = this.health < 38 ? 6.9 : this._role === 'RUSHER' ? 6.4 : 5.5;
+
+      // Occasional human-like jump-dodge in close gunfights
+      if (this.isGrounded && dist < 30) {
+        this._jumpDodgeTimer -= dt;
+        if (this._jumpDodgeTimer <= 0) {
+          this.velocity.y = 7.9;
+          this._jumpDodgeTimer = 2.4 + Math.random() * 2.8;
+        }
+      }
 
       if (this.weapon && this.weapon.mag <= 0 && this.reloadTimer <= 0) {
         if (this.weapon.reserve > 0) {
           this.reloadTimer = WeaponDefs[this.weapon.id].reloadTime;
+          this._retreatTimer = 1.1; // Strafe back while reloading
         }
-      } else if (this.weapon && this.weapon.mag > 0 && this.reloadTimer <= 0 && this.fireCooldown <= 0) {
+      } else if (
+        this.weapon &&
+        this.weapon.mag > 0 &&
+        this.reloadTimer <= 0 &&
+        this.fireCooldown <= 0 &&
+        this._burstPauseTimer <= 0
+      ) {
         const def = WeaponDefs[this.weapon.id];
+        if (this._burstRemaining <= 0) {
+          this._burstRemaining = def.automatic ? 2 + Math.floor(Math.random() * 3) : 1;
+        }
         this.weapon.mag -= 1;
-        this.fireCooldown = (1 / def.fireRate) * (1.75 + Math.random() * 0.85);
+        this._burstRemaining -= 1;
+        this.fireCooldown = (1 / def.fireRate) * (1.25 + Math.random() * 0.45);
+        if (this._burstRemaining <= 0) {
+          this._burstPauseTimer = 0.35 + Math.random() * 0.55;
+        }
         onFireWeapon(this, this._targetEnemy);
       }
     } else {
@@ -317,8 +385,9 @@ export class BotController {
       if (dist > 1.8) {
         moveX = tx / dist;
         moveZ = tz / dist;
-        this.yaw = Math.atan2(-moveX, -moveZ);
-        moveSpeed = this._aiState === 'ROTATE_ZONE' ? 8.2 : 6.0;
+        this._desiredYaw = Math.atan2(-moveX, -moveZ);
+        this._turnTowardYaw(this._desiredYaw, dt, 7.2);
+        moveSpeed = this._aiState === 'ROTATE_ZONE' ? 8.3 : 6.2;
       }
 
       // Opportunistic loot pickup near feet
@@ -495,6 +564,7 @@ export class BotController {
       this.weapon.reserve += WeaponDefs[this.weapon.id].magSize * 2;
     } else if (picked.type === LootType.WEAPON) {
       this.weapon = createWeaponInstance(picked.weaponId);
+      this._refreshGunMesh();
     }
   }
 

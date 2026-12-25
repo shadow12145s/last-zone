@@ -195,6 +195,7 @@ export class UIManager {
       joystickZone: document.getElementById('joystick-zone'),
       joystickBase: document.getElementById('joystick-base'),
       joystickKnob: document.getElementById('joystick-knob'),
+      cameraDragZoneLeft: document.getElementById('camera-drag-zone-left'),
       cameraDragZone: document.getElementById('camera-drag-zone'),
       touchFireBtn: document.getElementById('btn-touch-fire'),
       touchAimBtn: document.getElementById('btn-touch-aim'),
@@ -225,6 +226,12 @@ export class UIManager {
       settingMuted: document.getElementById('setting-muted'),
       settingAutoloot: document.getElementById('setting-autoloot'),
       settingTouchHud: document.getElementById('setting-touch-hud'),
+      settingAimAssist: document.getElementById('setting-aim-assist'),
+      settingHudLayout: document.getElementById('setting-hud-layout'),
+      settingHudScale: document.getElementById('setting-hud-scale'),
+      settingHudOpacity: document.getElementById('setting-hud-opacity'),
+      settingCrosshairStyle: document.getElementById('setting-crosshair-style'),
+      settingCrosshairColor: document.getElementById('setting-crosshair-color'),
       settingServerUrl: document.getElementById('setting-server-url'),
       settingNowPlaying: document.getElementById('setting-now-playing'),
       settingCustomSongInput: document.getElementById('setting-custom-song-input'),
@@ -414,9 +421,16 @@ export class UIManager {
         muted: Boolean(this.elements.settingMuted?.checked),
         autoLoot: Boolean(this.elements.settingAutoloot?.checked),
         touchOverride: this.elements.settingTouchHud?.value || 'auto',
+        aimAssist: this.elements.settingAimAssist?.value || 'MEDIUM',
+        hudLayout: this.elements.settingHudLayout?.value || 'DEFAULT',
+        hudScale: Number(this.elements.settingHudScale?.value || 1.0),
+        hudOpacity: Number(this.elements.settingHudOpacity?.value || 1.0),
+        crosshairStyle: this.elements.settingCrosshairStyle?.value || 'TACTICAL',
+        crosshairColor: this.elements.settingCrosshairColor?.value || '#ffffff',
         serverUrl: String(this.elements.settingServerUrl?.value || '').trim(),
       };
       this.touchOverride = updated.touchOverride;
+      this.applyHudCustomization(updated);
       this._refreshTouchVisibility();
       this.syncMuteButton(updated.muted);
       this.elements.settingsScreen?.classList.remove('active');
@@ -424,6 +438,7 @@ export class UIManager {
     });
 
     this.syncSettingsControls(this.quality.settings);
+    this.applyHudCustomization(this.quality.settings);
     this.syncProfileHeader();
     this.setSelectedMode(this.selectedMode);
     this._refreshTouchVisibility();
@@ -635,8 +650,34 @@ export class UIManager {
     if (this.elements.settingMuted) this.elements.settingMuted.checked = Boolean(settings.muted);
     if (this.elements.settingAutoloot) this.elements.settingAutoloot.checked = Boolean(settings.autoLoot);
     if (this.elements.settingTouchHud) this.elements.settingTouchHud.value = settings.touchOverride || 'auto';
+    if (this.elements.settingAimAssist) this.elements.settingAimAssist.value = settings.aimAssist || 'MEDIUM';
+    if (this.elements.settingHudLayout) this.elements.settingHudLayout.value = settings.hudLayout || 'DEFAULT';
+    if (this.elements.settingHudScale) this.elements.settingHudScale.value = String(settings.hudScale ?? 1.0);
+    if (this.elements.settingHudOpacity) this.elements.settingHudOpacity.value = String(settings.hudOpacity ?? 1.0);
+    if (this.elements.settingCrosshairStyle) this.elements.settingCrosshairStyle.value = settings.crosshairStyle || 'TACTICAL';
+    if (this.elements.settingCrosshairColor) this.elements.settingCrosshairColor.value = settings.crosshairColor || '#ffffff';
     if (this.elements.settingServerUrl) this.elements.settingServerUrl.value = settings.serverUrl || '';
     this.syncMuteButton(Boolean(settings.muted));
+  }
+
+  applyHudCustomization(settings = {}) {
+    if (this.elements.hud) {
+      const scale = Math.max(0.75, Math.min(1.25, Number(settings.hudScale ?? 1.0)));
+      const opacity = Math.max(0.4, Math.min(1.0, Number(settings.hudOpacity ?? 1.0)));
+      this.elements.hud.style.setProperty('--hud-scale', String(scale));
+      this.elements.hud.style.setProperty('--hud-opacity', String(opacity));
+    }
+    this.elements.touchControls?.classList.toggle('layout-left', settings.hudLayout === 'LEFT_HANDED');
+    if (this.elements.crosshair) {
+      const ch = this.elements.crosshair;
+      ch.classList.toggle('style-dot', settings.crosshairStyle === 'DOT');
+      ch.classList.toggle('style-circle', settings.crosshairStyle === 'CIRCLE');
+      ch.style.setProperty('--ch-color', settings.crosshairColor || '#ffffff');
+    }
+  }
+
+  setAimAssistActive(locked) {
+    this.elements.crosshair?.classList.toggle('assist-lock', Boolean(locked));
   }
 
   syncTrackInfo(info, errorMsg = null) {

@@ -337,21 +337,36 @@ export class InputManager {
       { passive: false }
     );
 
-    // Mobile Virtual Joystick
+    // Mobile Virtual Joystick (with smart overflow -> dual-side camera drag!)
     const joyZone = this.ui.joystickZone;
     if (joyZone) {
       this._listen(
         joyZone,
         'pointerdown',
         (e) => {
-          if (!this.enabled || this._joyTouchId !== null) return;
+          if (!this.enabled) return;
           e.preventDefault();
           this._callbacks.onUserInteract?.();
+          const rect = this.ui.joystickBase.getBoundingClientRect();
+          const cx = rect.left + rect.width * 0.5;
+          const cy = rect.top + rect.height * 0.5;
+          const distFromCenter = Math.hypot(e.clientX - cx, e.clientY - cy);
+
+          // If user drags outside the joystick pad on left side, treat as camera look!
+          if (distFromCenter > 68 || this._joyTouchId !== null) {
+            if (this._camTouchId === null) {
+              joyZone.setPointerCapture?.(e.pointerId);
+              this._camTouchId = e.pointerId;
+              this._camLastX = e.clientX;
+              this._camLastY = e.clientY;
+            }
+            return;
+          }
+
           joyZone.setPointerCapture?.(e.pointerId);
           this._joyTouchId = e.pointerId;
-          const rect = this.ui.joystickBase.getBoundingClientRect();
-          this._joyOriginX = rect.left + rect.width * 0.5;
-          this._joyOriginY = rect.top + rect.height * 0.5;
+          this._joyOriginX = cx;
+          this._joyOriginY = cy;
           this._updateJoystickFromPointer(e.clientX, e.clientY);
         },
         { passive: false }
@@ -361,36 +376,49 @@ export class InputManager {
         joyZone,
         'pointermove',
         (e) => {
-          if (!this.enabled || e.pointerId !== this._joyTouchId) return;
-          e.preventDefault();
-          this._updateJoystickFromPointer(e.clientX, e.clientY);
+          if (!this.enabled) return;
+          if (e.pointerId === this._joyTouchId) {
+            e.preventDefault();
+            this._updateJoystickFromPointer(e.clientX, e.clientY);
+          } else if (e.pointerId === this._camTouchId) {
+            e.preventDefault();
+            const dx = e.clientX - this._camLastX;
+            const dy = e.clientY - this._camLastY;
+            this._camLastX = e.clientX;
+            this._camLastY = e.clientY;
+            this._touchLookX += dx;
+            this._touchLookY += dy;
+          }
         },
         { passive: false }
       );
 
       const endJoystick = (e) => {
-        if (e.pointerId !== this._joyTouchId) return;
-        this._joyTouchId = null;
-        this._joyX = 0;
-        this._joyY = 0;
-        this._updateJoystickVisual(0, 0);
+        if (e.pointerId === this._joyTouchId) {
+          this._joyTouchId = null;
+          this._joyX = 0;
+          this._joyY = 0;
+          this._updateJoystickVisual(0, 0);
+        } else if (e.pointerId === this._camTouchId) {
+          this._camTouchId = null;
+        }
       };
       this._listen(joyZone, 'pointerup', endJoystick);
       this._listen(joyZone, 'pointercancel', endJoystick);
       this._listen(joyZone, 'lostpointercapture', endJoystick);
     }
 
-    // Mobile Camera Drag Zone
-    const camZone = this.ui.cameraDragZone;
-    if (camZone) {
+    // Dual-Side Mobile Camera Drag Zones (Left upper + Right full side!)
+    const bindCamZone = (zone) => {
+      if (!zone) return;
       this._listen(
-        camZone,
+        zone,
         'pointerdown',
         (e) => {
           if (!this.enabled || this._camTouchId !== null) return;
           e.preventDefault();
           this._callbacks.onUserInteract?.();
-          camZone.setPointerCapture?.(e.pointerId);
+          zone.setPointerCapture?.(e.pointerId);
           this._camTouchId = e.pointerId;
           this._camLastX = e.clientX;
           this._camLastY = e.clientY;
@@ -399,7 +427,7 @@ export class InputManager {
       );
 
       this._listen(
-        camZone,
+        zone,
         'pointermove',
         (e) => {
           if (!this.enabled || e.pointerId !== this._camTouchId) return;
@@ -419,10 +447,13 @@ export class InputManager {
           this._camTouchId = null;
         }
       };
-      this._listen(camZone, 'pointerup', endCamDrag);
-      this._listen(camZone, 'pointercancel', endCamDrag);
-      this._listen(camZone, 'lostpointercapture', endCamDrag);
-    }
+      this._listen(zone, 'pointerup', endCamDrag);
+      this._listen(zone, 'pointercancel', endCamDrag);
+      this._listen(zone, 'lostpointercapture', endCamDrag);
+    };
+
+    bindCamZone(this.ui.cameraDragZone);
+    bindCamZone(this.ui.cameraDragZoneLeft);
 
     // Mobile Action Buttons
     if (this.ui.touchFireBtn) {

@@ -400,6 +400,7 @@ export class GameEngine {
     this.audioManager.setMusicVolume(updated.musicVolume ?? 0.55);
     this.audioManager.setSfxVolume(updated.sfxVolume ?? 0.85);
     this.audioManager.setMuted(updated.muted);
+    this.uiManager.applyHudCustomization(updated);
     this._probeOnlineAvailability();
   }
 
@@ -1120,13 +1121,93 @@ export class GameEngine {
     return best;
   }
 
+  _findAimAssistTarget(maxAngleRad = 0.11, maxRange = 95) {
+    const camPos = this.cameraManager.camera.position;
+    this.cameraManager.getAimDirection(this._aimDir);
+    let bestTarget = null;
+    let bestDot = Math.cos(maxAngleRad);
+
+    const candidates = [];
+    if (!this.isOnlineMatch) {
+      for (const b of this.botManager.bots) {
+        if (b.alive && !b.isDeploying) candidates.push({ x: b.position.x, y: b.position.y + 1.15, z: b.position.z, handle: b.colliderHandle });
+      }
+      if (this.zombieManager) {
+        for (const z of this.zombieManager.zombies) {
+          if (z.alive) candidates.push({ x: z.position.x, y: z.position.y + 1.1, z: z.position.z, handle: z.colliderHandle });
+        }
+      }
+    } else {
+      for (const r of this.remotePlayers.values()) {
+        if (r.alive) candidates.push({ x: r.position.x, y: r.position.y + 1.15, z: r.position.z, handle: null });
+      }
+    }
+
+    for (let i = 0; i < candidates.length; i += 1) {
+      const c = candidates[i];
+      const dx = c.x - camPos.x;
+      const dy = c.y - camPos.y;
+      const dz = c.z - camPos.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 1.0 || dist > maxRange) continue;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const nz = dz / dist;
+      const dot = nx * this._aimDir.x + ny * this._aimDir.y + nz * this._aimDir.z;
+      if (dot > bestDot) {
+        // Line-of-sight guard so aim assist never locks behind solid walls
+        const hit = this.physicsManager.castRay(
+          camPos.x, camPos.y, camPos.z, nx, ny, nz, dist, this.playerController?.collider
+        );
+        if (!hit || hit.timeOfImpact >= dist - 0.8 || (c.handle !== null && hit.collider.handle === c.handle)) {
+          bestDot = dot;
+          bestTarget = { x: c.x, y: c.y, z: c.z, nx, ny, nz, dist };
+        }
+      }
+    }
+    return bestTarget;
+  }
+
+  _updateAimAssist(dt) {
+    const mode = this.quality.settings?.aimAssist || 'MEDIUM';
+    if (mode === 'OFF' || !this.playerController?.alive || this.playerController.isDeploying) {
+      this.uiManager.setAimAssistActive(false);
+      return;
+    }
+    const strength = mode === 'HIGH' ? 5.2 : mode === 'MEDIUM' ? 3.2 : 1.7;
+    const cone = this.playerController.isAiming ? 0.13 : 0.095;
+    const target = this._findAimAssistTarget(cone, 90);
+    this.uiManager.setAimAssistActive(Boolean(target));
+
+    if (target && (this.playerController.isAiming || this.inputManager.fireHeld)) {
+      const targetYaw = Math.atan2(-target.nx, -target.nz);
+      let dYaw = targetYaw - this.cameraManager.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      const targetPitch = Math.asin(Math.max(-0.98, Math.min(0.98, target.ny)));
+      const dPitch = targetPitch - this.cameraManager.pitch;
+      const pull = Math.min(1, strength * dt);
+      this.cameraManager.yaw += dYaw * pull;
+      this.cameraManager.pitch = Math.max(-1.38, Math.min(1.38, this.cameraManager.pitch + dPitch * pull));
+    }
+  }
+
   _fireRaycastShots(player, def) {
     const spread = player.isAiming ? def.adsSpread : def.hipSpread;
     this._aimOrigin.copy(this.cameraManager.camera.position);
     this._muzzlePos.set(player.position.x, player.position.y + 1.4, player.position.z);
 
+    const assistMode = this.quality.settings?.aimAssist || 'MEDIUM';
+    const magPull = assistMode === 'HIGH' ? 0.55 : assistMode === 'MEDIUM' ? 0.35 : assistMode === 'LOW' ? 0.18 : 0;
+    const magTarget = magPull > 0 ? this._findAimAssistTarget(0.085, def.range) : null;
+
     for (let p = 0; p < def.pellets; p += 1) {
       this.cameraManager.getAimDirection(this._aimDir);
+      if (magTarget && def.pellets === 1) {
+        this._aimDir.x += (magTarget.nx - this._aimDir.x) * magPull;
+        this._aimDir.y += (magTarget.ny - this._aimDir.y) * magPull;
+        this._aimDir.z += (magTarget.nz - this._aimDir.z) * magPull;
+      }
       this._aimDir.x += (Math.random() - 0.5) * spread;
       this._aimDir.y += (Math.random() - 0.5) * spread;
       this._aimDir.z += (Math.random() - 0.5) * spread;
@@ -1468,6 +1549,7 @@ export class GameEngine {
       }
 
       this.lootManager.update(this._elapsedTime);
+      this._updateAimAssist(dt);
       this.zoneDevices?.update(dt);
       this.effectsManager.update(dt);
       this.trainingTargets?.update(dt);
