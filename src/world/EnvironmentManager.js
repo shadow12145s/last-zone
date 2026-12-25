@@ -20,11 +20,13 @@ export class EnvironmentManager {
     this._root = new THREE.Group();
     this._root.name = 'VeyronIsland';
     this._waterMesh = null;
+    this._turbineRotors = [];
     this._buildingObstructions = [];
   }
 
   build() {
     this._buildingObstructions = [];
+    this._turbineRotors = [];
     this.sceneManager.addWorldObject(this._root);
 
     this._buildTerrain();
@@ -315,6 +317,88 @@ export class EnvironmentManager {
       addBox(compoundGroup, bx, by + 0.55, bz - 1.7, 17.8, 0.7, 0.2, matDarkSteel);
       addBox(compoundGroup, bx, by + 0.55, bz + 1.7, 17.8, 0.7, 0.2, matDarkSteel);
     }
+
+    // 7. Waiting Plaza Dome Outpost + Road Lantern Bollards (x=14, z=4)
+    {
+      const dx = 14;
+      const dz = 4;
+      const dy = getTerrainHeight(dx, dz);
+      this._buildingObstructions.push({ x: dx, z: dz, r: 10 });
+
+      const domeBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.2, 4.5, 3.0, 14),
+        matConcrete
+      );
+      domeBody.position.set(dx, dy + 1.5, dz);
+      domeBody.castShadow = true;
+      domeBody.receiveShadow = true;
+      compoundGroup.add(domeBody);
+
+      const domeRoof = new THREE.Mesh(
+        new THREE.SphereGeometry(4.35, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        matDarkSteel
+      );
+      domeRoof.position.set(dx, dy + 2.95, dz);
+      domeRoof.castShadow = true;
+      compoundGroup.add(domeRoof);
+
+      const portalGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 2.2, 0.35),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      portalGlow.position.set(dx, dy + 1.2, dz + 4.25);
+      compoundGroup.add(portalGlow);
+
+      this.physicsManager.createStaticCylinder(dx, dy + 2.0, dz, 2.0, 4.3);
+
+      // Glowing road lantern bollards along staging plaza
+      const lanternMat = new THREE.MeshStandardMaterial({
+        color: 0xfb923c,
+        emissive: 0xf97316,
+        emissiveIntensity: 0.9,
+      });
+      const bollardCoords = [
+        [7, 10],
+        [21, 10],
+        [8, 19],
+        [20, 19],
+      ];
+      for (let i = 0; i < bollardCoords.length; i += 1) {
+        const [lx, lz] = bollardCoords[i];
+        const ly = getTerrainHeight(lx, lz);
+        const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.75, 0.45), lanternMat);
+        bollard.position.set(lx, ly + 0.38, lz);
+        compoundGroup.add(bollard);
+      }
+    }
+
+    // 8. Spinning Ridge Wind Turbine (x=42, z=-6)
+    {
+      const tx = 42;
+      const tz = -6;
+      const ty = getTerrainHeight(tx, tz);
+      this._buildingObstructions.push({ x: tx, z: tz, r: 7 });
+
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.65, 16, 10), matConcrete);
+      mast.position.set(tx, ty + 8.0, tz);
+      mast.castShadow = true;
+      compoundGroup.add(mast);
+      this.physicsManager.createStaticCylinder(tx, ty + 8.0, tz, 8.0, 0.65);
+
+      const hub = new THREE.Group();
+      hub.position.set(tx, ty + 15.8, tz + 0.55);
+      const bladeGeo = new THREE.BoxGeometry(0.38, 5.4, 0.14);
+      for (let b = 0; b < 3; b += 1) {
+        const bladeHolder = new THREE.Group();
+        bladeHolder.rotation.z = (b * Math.PI * 2) / 3;
+        const blade = new THREE.Mesh(bladeGeo, matConcrete);
+        blade.position.y = 2.7;
+        bladeHolder.add(blade);
+        hub.add(bladeHolder);
+      }
+      compoundGroup.add(hub);
+      this._turbineRotors.push(hub);
+    }
   }
 
   _buildInstancedTrees() {
@@ -524,10 +608,14 @@ export class EnvironmentManager {
       this._waterMesh.position.y =
         ISLAND_CONFIG.waterLevel + Math.sin(elapsedTime * 1.35) * 0.08;
     }
+    for (let i = 0; i < this._turbineRotors.length; i += 1) {
+      this._turbineRotors[i].rotation.z = elapsedTime * 1.35;
+    }
   }
 
   dispose() {
     this._waterMesh = null;
+    this._turbineRotors = [];
     this._buildingObstructions = [];
     if (this._root.parent) {
       this._root.parent.remove(this._root);

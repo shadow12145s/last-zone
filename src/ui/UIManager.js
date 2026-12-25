@@ -146,6 +146,8 @@ export class UIManager {
       hudFps: document.getElementById('hud-fps'),
       killfeed: document.getElementById('killfeed'),
       waitingBanner: document.getElementById('waiting-banner'),
+      waitingBannerLabel: document.getElementById('waiting-banner-label'),
+      waitingTimerSec: document.getElementById('waiting-timer-sec'),
       deployBanner: document.getElementById('deploy-banner'),
       elimToast: document.getElementById('elim-toast'),
       hitmarker: document.getElementById('hitmarker'),
@@ -937,10 +939,13 @@ export class UIManager {
       this.elements.waitingBanner.classList.toggle('hidden', !isWaitingOrCountdown);
       if (isWaitingOrCountdown) {
         const sec = Math.max(0, Math.ceil(countdownSec));
-        this.elements.waitingBanner.textContent =
-          gameState === GameState.COUNTDOWN
-            ? `MATCH STARTING IN ${sec}...`
-            : `WAITING ISLAND (${aliveCount} READY) • MATCH STARTING IN ${sec}s`;
+        if (this.elements.waitingBannerLabel) {
+          this.elements.waitingBannerLabel.textContent =
+            gameState === GameState.COUNTDOWN ? 'DROPPING IN' : 'WAITING FOR PLAYERS';
+        }
+        if (this.elements.waitingTimerSec) {
+          this.elements.waitingTimerSec.textContent = `${sec}s`;
+        }
       }
     }
 

@@ -526,64 +526,60 @@
         </div>
       </div>
 
-      <!-- Gameplay HUD -->
+      <!-- Gameplay HUD (Fortnite-Inspired Battle Royale Island Layout) -->
       <div id="hud" class="hud hidden">
         <div id="damage-vignette" class="damage-vignette"></div>
         <div id="storm-vignette" class="storm-vignette"></div>
 
-        <!-- Top Left: Minimap & Zone Info -->
+        <!-- Top Left: Zone Info, Player Status, Team, Cam, FPS & Audio/Pause -->
         <div class="hud-top-left">
-          <div class="minimap-frame">
+          <div class="fn-controls-row">
+            <button id="btn-hud-pause" class="hud-pause-btn" type="button" aria-label="Pause Game">II</button>
+            <button id="btn-hud-mute" class="hud-pause-btn hud-icon-btn" type="button" aria-label="Toggle Mute">VOL</button>
+            <div id="zone-banner" class="zone-chip">
+              <span id="zone-status">ZONE</span>
+              <span id="zone-timer">0:18</span>
+            </div>
+            <div id="hud-team-chip" class="hud-chip hud-hide-xs hidden">
+              <span class="chip-label">TEAM</span>
+              <span id="hud-team" class="chip-value">T1</span>
+            </div>
+            <div class="hud-chip hud-hide-xs">
+              <span class="chip-label">STATE</span>
+              <span id="hud-move-status" class="chip-value">IDLE</span>
+            </div>
+            <div class="hud-chip hud-hide-xs">
+              <span class="chip-label">CAM</span>
+              <span id="hud-camera" class="chip-value">TPS</span>
+            </div>
+            <div class="hud-chip hud-hide-xs">
+              <span class="chip-label">FPS</span>
+              <span id="hud-fps" class="chip-value">60</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top Center: Angled Neon Cyan Waiting Banner -->
+        <div id="waiting-banner" class="fn-waiting-banner hidden">
+          <span id="waiting-banner-label" class="fn-wait-text">WAITING FOR PLAYERS</span>
+          <strong id="waiting-timer-sec" class="fn-wait-sec">4s</strong>
+        </div>
+
+        <!-- Top Right: Square Minimap + Stats Strip Below + Killfeed -->
+        <div class="hud-top-right fn-minimap-cluster">
+          <div class="minimap-frame fn-minimap-box">
+            <span class="fn-map-key">M</span>
             <canvas id="minimap-canvas" width="136" height="136"></canvas>
           </div>
-          <div id="zone-banner" class="zone-chip">
-            <span id="zone-status">ZONE</span>
-            <span id="zone-timer">0:18</span>
+          <div class="fn-stats-strip">
+            <span class="fn-stat-cell"><em>T</em> <strong id="hud-timer">0:00</strong></span>
+            <span class="fn-stat-cell"><em>ALIVE</em> <strong id="hud-alive">8/8</strong></span>
+            <span class="fn-stat-cell"><em>K</em> <strong id="hud-kills">0</strong></span>
           </div>
+          <div id="killfeed" class="killfeed fn-killfeed"></div>
         </div>
 
-        <!-- Top Right: Match Counters, Team, State, Camera, FPS, Audio, Pause -->
-        <div class="hud-top-right">
-          <div class="hud-chip">
-            <span class="chip-label">ALIVE</span>
-            <span id="hud-alive" class="chip-value">8/8</span>
-          </div>
-          <div class="hud-chip">
-            <span class="chip-label">KILLS</span>
-            <span id="hud-kills" class="chip-value">0</span>
-          </div>
-          <div class="hud-chip hud-hide-xs">
-            <span class="chip-label">TIME</span>
-            <span id="hud-timer" class="chip-value">0:00</span>
-          </div>
-          <div id="hud-team-chip" class="hud-chip hud-hide-xs hidden">
-            <span class="chip-label">TEAM</span>
-            <span id="hud-team" class="chip-value">T1</span>
-          </div>
-          <div class="hud-chip hud-hide-xs">
-            <span class="chip-label">STATE</span>
-            <span id="hud-move-status" class="chip-value">IDLE</span>
-          </div>
-          <div class="hud-chip hud-hide-xs">
-            <span class="chip-label">CAM</span>
-            <span id="hud-camera" class="chip-value">TPS</span>
-          </div>
-          <div class="hud-chip hud-hide-xs">
-            <span class="chip-label">FPS</span>
-            <span id="hud-fps" class="chip-value">60</span>
-          </div>
-          <button id="btn-hud-mute" class="hud-pause-btn hud-icon-btn" type="button" aria-label="Toggle Mute">VOL</button>
-          <button id="btn-hud-pause" class="hud-pause-btn" type="button" aria-label="Pause Game">II</button>
-        </div>
-
-        <!-- Kill Feed -->
-        <div id="killfeed" class="killfeed"></div>
-
-        <!-- Waiting Area / Deployment / Match Banners -->
-        <div id="waiting-banner" class="waiting-banner hidden">
-          PRE-MATCH WAITING ISLAND &bull; TEST MOVEMENT &amp; CAMERA &bull; MATCH STARTING SOON
-        </div>
-
+        <!-- Center Deployment / Elim / Crosshair / Progress / Loot -->
         <div id="deploy-banner" class="deploy-banner hidden">
           PARACHUTE DEPLOYED &bull; STEER TO LAND &bull; SPACE TO CUT CHUTE NEAR GROUND
         </div>
@@ -605,37 +601,39 @@
 
         <button id="loot-prompt" class="loot-prompt hidden" type="button">[E] PICK UP</button>
 
-        <!-- Bottom Loadout, Health & Shield -->
-        <div class="hud-bottom-dock">
-          <div class="consumables-row">
-            <button id="btn-use-medkit" class="consumable-btn" type="button">
-              <span class="cons-key">H</span> MED <strong id="hud-medkits">1</strong>
-            </button>
-            <button id="btn-use-shield" class="consumable-btn" type="button">
-              <span class="cons-key">G</span> SHLD <strong id="hud-shields">1</strong>
-            </button>
+        <!-- Bottom Left: Bold Shield & Green Health Bars -->
+        <div class="fn-vitals-dock">
+          <div class="fn-bar-row">
+            <span class="fn-bar-icon fn-shield-icon">&#9737;</span>
+            <div class="fn-bar-track"><div id="bar-shield" class="bar-fill fn-bar-shield"></div></div>
+            <span id="val-shield" class="fn-bar-num">0</span>
           </div>
-
-          <div class="vitals-box">
-            <div class="bar-row">
-              <span class="bar-label">SHLD</span>
-              <div class="bar-track"><div id="bar-shield" class="bar-fill bar-shield"></div></div>
-              <span id="val-shield" class="bar-num">0</span>
-            </div>
-            <div class="bar-row">
-              <span class="bar-label">HP</span>
-              <div class="bar-track"><div id="bar-health" class="bar-fill bar-health"></div></div>
-              <span id="val-health" class="bar-num">100</span>
-            </div>
+          <div class="fn-bar-row fn-bar-hp-row">
+            <span class="fn-bar-icon fn-hp-icon">+</span>
+            <div class="fn-bar-track fn-hp-track"><div id="bar-health" class="bar-fill fn-bar-health"></div></div>
+            <span id="val-health" class="fn-bar-num">100</span>
           </div>
+        </div>
 
-          <div class="weapons-row">
-            <button id="slot-btn-0" class="weapon-slot active" type="button">
+        <!-- Bottom Right: Weapon Loadout & Consumable Hotbar -->
+        <div class="fn-loadout-dock">
+          <div class="fn-hotbar-row">
+            <button id="btn-use-medkit" class="fn-slot-tile fn-cons-tile" type="button">
+              <span class="slot-idx">H</span>
+              <span class="slot-name">MED</span>
+              <strong id="hud-medkits" class="slot-ammo">1</strong>
+            </button>
+            <button id="btn-use-shield" class="fn-slot-tile fn-cons-tile" type="button">
+              <span class="slot-idx">G</span>
+              <span class="slot-name">SHLD</span>
+              <strong id="hud-shields" class="slot-ammo">1</strong>
+            </button>
+            <button id="slot-btn-0" class="weapon-slot fn-slot-tile active" type="button">
               <span class="slot-idx">1</span>
               <span id="slot-name-0" class="slot-name">K9-TAC</span>
               <span id="slot-ammo-0" class="slot-ammo">35/105</span>
             </button>
-            <button id="slot-btn-1" class="weapon-slot" type="button">
+            <button id="slot-btn-1" class="weapon-slot fn-slot-tile" type="button">
               <span class="slot-idx">2</span>
               <span id="slot-name-1" class="slot-name">EMPTY</span>
               <span id="slot-ammo-1" class="slot-ammo">--</span>
