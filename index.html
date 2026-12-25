@@ -111,47 +111,97 @@
         </div>
       </div>
 
-      <!-- Play / Game Mode Selection Screen -->
+      <!-- Play / Game Mode Selection Screen (5-Poster Tactical Battle Royale Frame) -->
       <div id="screen-modes" class="overlay-screen">
-        <div class="panel panel-wide">
-          <div class="panel-header-row">
-            <div>
-              <div class="brand-tag">DEPLOYMENT SELECT // VEYRON ISLAND</div>
-              <h2 class="section-title">GAME MODES</h2>
+        <div class="br-modes-frame">
+          <span class="br-corner br-corner-tl" aria-hidden="true"></span>
+          <span class="br-corner br-corner-br" aria-hidden="true"></span>
+
+          <div class="br-modes-header">
+            <h2 class="br-modes-title">BATTLE ROYALE</h2>
+            <div class="br-header-controls">
+              <button id="btn-tab-offline" class="br-tab-btn active" type="button">OFFLINE</button>
+              <button id="btn-tab-online" class="br-tab-btn" type="button">ONLINE 8P</button>
+              <button id="btn-modes-back" class="br-back-square" type="button" aria-label="Back to Menu">&#8617;</button>
             </div>
-            <button id="btn-modes-back" class="btn btn-ghost btn-sm" type="button">BACK</button>
           </div>
 
-          <div id="mode-cards-grid" class="mode-grid">
-            <button class="mode-card active" data-mode="OFFLINE_SOLO" type="button">
-              <span class="mode-badge offline">OFFLINE</span>
-              <strong>SOLO BATTLE ROYALE</strong>
-              <small>1 Human vs 7 AI Opponents on Veyron Island. Zero internet needed.</small>
+          <div id="mode-cards-grid" class="br-cards-row">
+            <!-- 1. SOLO MODE -->
+            <button class="mode-card br-poster-card active" data-mode="SOLO" type="button">
+              <svg class="br-card-art" viewBox="0 0 180 260" aria-hidden="true">
+                <circle cx="90" cy="70" r="30" fill="currentColor" opacity="0.9"/>
+                <rect x="70" y="60" width="40" height="12" rx="4" fill="#090b0e" opacity="0.85"/>
+                <path d="M40 245 L50 132 Q60 105 90 105 Q120 105 130 132 L140 245 Z" fill="currentColor" opacity="0.85"/>
+                <path d="M44 150 L142 122 L148 134 L50 162 Z" fill="#111" opacity="0.8"/>
+              </svg>
+              <div class="br-card-overlay">
+                <span class="br-card-badge" aria-hidden="true">&#9733;</span>
+                <strong class="br-card-title">SOLO MODE</strong>
+                <small class="br-card-desc">Fight alone against everyone on Veyron Island (Offline 7 AI or Online).</small>
+              </div>
             </button>
-            <button class="mode-card" data-mode="TRAINING_GROUND" type="button">
-              <span class="mode-badge offline">OFFLINE PRACTICE</span>
-              <strong>TRAINING GROUND</strong>
-              <small>Movement, camera switching &amp; shooting range targets without zone death.</small>
+
+            <!-- 2. DUO MODE -->
+            <button class="mode-card br-poster-card" data-mode="ONLINE_DUO" type="button">
+              <svg class="br-card-art" viewBox="0 0 180 260" aria-hidden="true">
+                <path d="M62 72 Q90 36 118 72 L114 98 L66 98 Z" fill="currentColor" opacity="0.92"/>
+                <circle cx="78" cy="76" r="7" fill="#090b0e"/><circle cx="102" cy="76" r="7" fill="#090b0e"/>
+                <path d="M35 245 L46 128 Q64 106 90 106 Q116 106 134 128 L145 245 Z" fill="currentColor" opacity="0.86"/>
+                <path d="M56 158 L138 118 L144 130 L62 170 Z" fill="#111" opacity="0.8"/>
+              </svg>
+              <div class="br-card-overlay">
+                <span class="br-card-badge" aria-hidden="true">2P</span>
+                <strong class="br-card-title">DUO MODE</strong>
+                <small class="br-card-desc">Team up with a partner in 2-player squads via Socket.IO.</small>
+              </div>
             </button>
-            <button class="mode-card" data-mode="ONLINE_SOLO" type="button">
-              <span class="mode-badge online">ONLINE • MAX 8</span>
-              <strong>ONLINE SOLO</strong>
-              <small>Every player fights independently via authoritative Socket.IO server.</small>
+
+            <!-- 3. SQUAD MODE -->
+            <button class="mode-card br-poster-card" data-mode="ONLINE_SQUAD" type="button">
+              <svg class="br-card-art" viewBox="0 0 180 260" aria-hidden="true">
+                <ellipse cx="90" cy="54" rx="44" ry="11" fill="currentColor" opacity="0.92"/>
+                <path d="M64 52 Q90 22 116 52 Z" fill="currentColor" opacity="0.95"/>
+                <circle cx="90" cy="76" r="24" fill="currentColor" opacity="0.88"/>
+                <path d="M68 78 L112 78 L106 104 L74 104 Z" fill="#14171d" opacity="0.85"/>
+                <path d="M34 245 L48 128 Q66 106 90 106 Q114 106 132 128 L146 245 Z" fill="currentColor" opacity="0.84"/>
+              </svg>
+              <div class="br-card-overlay">
+                <span class="br-card-badge" aria-hidden="true">4P</span>
+                <strong class="br-card-title">SQUAD MODE</strong>
+                <small class="br-card-desc">Drop with up to 3 teammates and win together as a 4-player squad.</small>
+              </div>
             </button>
-            <button class="mode-card" data-mode="ONLINE_DUO" type="button">
-              <span class="mode-badge online">ONLINE • 2v2 TEAMS</span>
-              <strong>ONLINE DUO</strong>
-              <small>2-player squads with synchronized team slots and team victory rules.</small>
+
+            <!-- 4. CUSTOM MODE -->
+            <button class="mode-card br-poster-card" data-mode="CUSTOM_ROOM" type="button">
+              <svg class="br-card-art" viewBox="0 0 180 260" aria-hidden="true">
+                <circle cx="90" cy="72" r="27" fill="currentColor" opacity="0.9"/>
+                <rect x="68" y="64" width="18" height="10" rx="2" fill="#090b0e"/>
+                <rect x="94" y="64" width="18" height="10" rx="2" fill="#090b0e"/>
+                <path d="M40 245 L50 130 Q68 106 90 106 Q112 106 130 130 L140 245 Z" fill="currentColor" opacity="0.84"/>
+              </svg>
+              <div class="br-card-overlay">
+                <span class="br-card-badge" aria-hidden="true">&#9881;</span>
+                <strong class="br-card-title">CUSTOM MODE</strong>
+                <small class="br-card-desc">Create or join a private room code (max 8 players, host start control).</small>
+              </div>
             </button>
-            <button class="mode-card" data-mode="ONLINE_SQUAD" type="button">
-              <span class="mode-badge online">ONLINE • 4v4 SQUADS</span>
-              <strong>ONLINE SQUAD</strong>
-              <small>Teams of four on Veyron Island with friendly-fire protection.</small>
-            </button>
-            <button class="mode-card" data-mode="CUSTOM_ROOM" type="button">
-              <span class="mode-badge custom">ONLINE • PRIVATE</span>
-              <strong>CUSTOM ROOM</strong>
-              <small>Host private lobbies with 6-character room codes &amp; host start controls.</small>
+
+            <!-- 5. TRAINING MODE -->
+            <button class="mode-card br-poster-card" data-mode="TRAINING_GROUND" type="button">
+              <svg class="br-card-art" viewBox="0 0 180 260" aria-hidden="true">
+                <circle cx="90" cy="72" r="26" fill="currentColor" opacity="0.9"/>
+                <path d="M56 58 Q90 32 124 58 Z" fill="currentColor" opacity="0.96"/>
+                <path d="M42 245 L52 132 Q70 108 90 108 Q110 108 128 132 L138 245 Z" fill="currentColor" opacity="0.82"/>
+                <circle cx="90" cy="158" r="18" fill="none" stroke="#090b0e" stroke-width="5"/>
+                <circle cx="90" cy="158" r="6" fill="#090b0e"/>
+              </svg>
+              <div class="br-card-overlay">
+                <span class="br-card-badge" aria-hidden="true">&#8982;</span>
+                <strong class="br-card-title">TRAINING</strong>
+                <small class="br-card-desc">Offline practice range with moving targets, weapons &amp; camera drills.</small>
+              </div>
             </button>
           </div>
 
@@ -161,16 +211,19 @@
               class="text-input"
               type="text"
               maxlength="8"
-              placeholder="ENTER ROOM CODE"
+              placeholder="ENTER 6-CHAR ROOM CODE"
             />
             <button id="btn-join-custom" class="btn btn-secondary btn-sm" type="button">JOIN CODE</button>
-            <button id="btn-create-custom" class="btn btn-primary btn-sm" type="button">CREATE ROOM</button>
+            <button id="btn-create-custom" class="btn br-btn-red btn-sm" type="button">CREATE ROOM</button>
           </div>
 
           <p id="mode-status-msg" class="status-feedback hidden"></p>
 
-          <div class="panel-footer-row">
-            <button id="btn-modes-launch" class="btn btn-primary" type="button">ENTER LOBBY / MATCHMAKE</button>
+          <div class="br-modes-footer">
+            <p class="br-footer-caption">
+              Select one of the modes above to configure deployment on <strong>VEYRON ISLAND</strong>.
+            </p>
+            <button id="btn-modes-launch" class="btn br-btn-red" type="button">DEPLOY SELECTED MODE</button>
           </div>
         </div>
       </div>

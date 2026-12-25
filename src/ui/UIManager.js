@@ -54,6 +54,8 @@ export class UIManager {
 
       modesScreen: document.getElementById('screen-modes'),
       btnModesBack: document.getElementById('btn-modes-back'),
+      btnTabOffline: document.getElementById('btn-tab-offline'),
+      btnTabOnline: document.getElementById('btn-tab-online'),
       modeCardsGrid: document.getElementById('mode-cards-grid'),
       customRoomBar: document.getElementById('custom-room-bar'),
       inputRoomCode: document.getElementById('input-room-code'),
@@ -207,10 +209,35 @@ export class UIManager {
       clickWrap(() => handlers.onJoinCustomRoom?.(this.elements.inputRoomCode?.value || ''))
     );
 
+    this._soloIsOnline = false;
+
+    this.elements.btnTabOffline?.addEventListener('click', () => {
+      handlers.onUiClick?.();
+      this._soloIsOnline = false;
+      this.elements.btnTabOffline.classList.add('active');
+      this.elements.btnTabOnline?.classList.remove('active');
+      if (this.selectedMode === 'ONLINE_SOLO') {
+        this.setSelectedMode('OFFLINE_SOLO');
+      }
+    });
+
+    this.elements.btnTabOnline?.addEventListener('click', () => {
+      handlers.onUiClick?.();
+      this._soloIsOnline = true;
+      this.elements.btnTabOnline.classList.add('active');
+      this.elements.btnTabOffline?.classList.remove('active');
+      if (this.selectedMode === 'OFFLINE_SOLO') {
+        this.setSelectedMode('ONLINE_SOLO');
+      }
+    });
+
     this.elements.modeCardsGrid?.querySelectorAll('.mode-card').forEach((card) => {
       card.addEventListener('click', () => {
         handlers.onUiClick?.();
-        const mode = card.getAttribute('data-mode') || 'OFFLINE_SOLO';
+        let mode = card.getAttribute('data-mode') || 'SOLO';
+        if (mode === 'SOLO') {
+          mode = this._soloIsOnline ? 'ONLINE_SOLO' : 'OFFLINE_SOLO';
+        }
         this.setSelectedMode(mode);
       });
     });
@@ -283,9 +310,15 @@ export class UIManager {
 
   setSelectedMode(mode) {
     this.selectedMode = mode;
+    const isSolo = mode === 'OFFLINE_SOLO' || mode === 'ONLINE_SOLO';
     this.elements.modeCardsGrid?.querySelectorAll('.mode-card').forEach((card) => {
-      card.classList.toggle('active', card.getAttribute('data-mode') === mode);
+      const cardMode = card.getAttribute('data-mode');
+      card.classList.toggle('active', cardMode === mode || (cardMode === 'SOLO' && isSolo));
     });
+    const preferOnline = mode.startsWith('ONLINE_') || mode === 'CUSTOM_ROOM';
+    this.elements.btnTabOnline?.classList.toggle('active', preferOnline);
+    this.elements.btnTabOffline?.classList.toggle('active', !preferOnline);
+
     this.elements.customRoomBar?.classList.toggle('hidden', mode !== 'CUSTOM_ROOM');
     this.setModeError('');
     if (this.elements.menuSelectedMode) {
