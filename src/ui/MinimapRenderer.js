@@ -85,13 +85,33 @@ export class MinimapRenderer {
     };
   }
 
-  render(dt, playerPos, playerYaw, safeZone) {
+  render(dt, playerPos, playerYaw, safeZone, zoneDevices = null) {
     if (!this.ctx || !this._terrainCache) return;
     const ctx = this.ctx;
     const scale = this.size / ISLAND_CONFIG.size;
 
     ctx.clearRect(0, 0, this.size, this.size);
     ctx.drawImage(this._terrainCache, 0, 0);
+
+    if (zoneDevices && Array.isArray(zoneDevices.devices)) {
+      for (const dev of zoneDevices.devices) {
+        const dp = this._worldToMap(dev.x, dev.z);
+        const ready = dev.cooldownTimer <= 0;
+        ctx.save();
+        ctx.translate(dp.x, dp.y);
+        ctx.rotate(Math.PI * 0.25);
+        ctx.fillStyle = ready
+          ? dev.kind === 'SCANNER'
+            ? '#38bdf8'
+            : '#22c55e'
+          : 'rgba(148, 163, 184, 0.55)';
+        ctx.strokeStyle = '#0b1017';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-3, -3, 6, 6);
+        ctx.strokeRect(-3, -3, 6, 6);
+        ctx.restore();
+      }
+    }
 
     if (safeZone) {
       // Next target safe zone (dashed white)

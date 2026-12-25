@@ -3,7 +3,7 @@
 - **Current Version**: `1.0.0`
 - **Codename / Map**: `LAST ZONE` / `VEYRON ISLAND`
 - **Current Phase**: Phases 1–5 Complete (Foundation, Core BR Gameplay, Offline Solo & Training Ground, Express + Socket.IO 8-Player Online Multiplayer, Polish & CI/Deployment)
-- **Latest Working Build**: `vite build` (`1.96s` — `dist/index.html` `22.29 kB`, `index` CSS `16.98 kB`, `vendor-net` `41.58 kB`, `index` JS `153.45 kB`, `vendor-three` `558.19 kB`, `vendor-rapier` `4,332.58 kB`)
+- **Latest Working Build**: `vite build` (`1.20s` — `dist/index.html` `38.54 kB`, `index` CSS `40.06 kB`, `vendor-net` `41.58 kB`, `index` JS `186.67 kB`, `vendor-three` `558.47 kB`, `vendor-rapier` `4,332.58 kB`)
 
 ## Implemented Features
 
@@ -16,7 +16,7 @@
 - **Offline Modes (`src/core/GameEngine.js`, `src/ai/BotManager.js`, `src/gameplay/TrainingTargets.js`)**: Offline Solo vs 7 AI contenders (`BotManager`, spawned only after `MATCH_START`), Offline Training Ground with interactive moving/static steel firing range targets.
 - **Online Multiplayer Client (`src/multiplayer/MultiplayerClient.js`, `src/player/RemotePlayer.js`)**: Locally bundled `socket.io-client`, Create/Join Custom Room, Room Codes, Public Matchmaking (`SOLO`/`DUO`/`SQUAD`), Team Selector, Ready/Unready, 20Hz interpolated `RemotePlayer` sync, authoritatively confirmed hits/eliminations/results, reconnection & disconnect UI.
 - **Procedural Audio (`src/audio/AudioManager.js`)**: Pure Web Audio API (zero external CDN), separate `masterVolume`, `musicVolume`, `sfxVolume`, `muted`, procedural Menu/Lobby/Gameplay music tracks + ambient wind + combat/UI/movement SFX.
-- **Desktop & Android Touch Controls (`src/input/InputManager.js`)**: Pointer lock + click-drag fallback + WASD/Space/Shift/V/R/E/H/G/ESC, virtual touch joystick, touch camera drag, multi-touch buttons with `lostpointercapture` safety.
+- **Tactical HUD, Icons & Mobile Controls (`src/ui/UIManager.js`, `src/ui/MinimapRenderer.js`, `src/input/InputManager.js`, `src/styles/main.css`)**: AAA Tactical Loading Splash with subsystem steps/tips, 6-poster Mode Grid (including `ZOMBIE MODE`), inline SVG HUD/touch controls (`>= 44px` targets), dynamic ADS/spread/reload crosshair, low-HP pulse & `STORM -X/s` damage alert, Minimap Zone Device diamonds, fullscreen toggle, Escape modal close, `visibilitychange` + `lostpointercapture` input guards, and tabular numerals across live readouts.
 
 ### Backend (`server/`)
 - **`server/index.js`**: Express 5 HTTP server + Socket.IO 4.8 server + `/api/health` endpoint + static `dist/` hosting.
@@ -32,10 +32,11 @@
 - `vite`: `8.4.6` (devDependency)
 
 ## Latest Verification Results
-- `pnpm run test:phase1` — **PASSED** (`{ bodies: 1, colliders: 382, controllers: 1 }`)
-- `pnpm run test:br` — **PASSED** (`{ botShots: 79, landedBots: 7 }`)
-- `pnpm run test:online` — **PASSED** (8-player cap, full rejection, ready/host guards, `WAITING_AREA -> PLAYING` sync, authoritative combat + results, matchmaking)
-- `pnpm run build` — **PASSED** (`1.96s`)
+- `pnpm run test:phase1` — **PASSED** (`{ bodies: 1, colliders: 394, controllers: 1 }`)
+- `pnpm run test:br` — **PASSED** (`{ botShots: 64, landedBots: 7 }`)
+- `pnpm run test:online` — **PASSED** (8-player cap, full rejection, ready/host guards, `WAITING_AREA -> PLAYING` sync, authoritative combat + results, matchmaking, Zombie Co-op)
+- `pnpm run test:ui` — **PASSED** (DOM ID bindings, 6-card mobile grid, `>= 44px` touch targets, `visibilitychange`/`lostpointercapture` guards, Minimap Zone Device rendering)
+- `pnpm run build` — **PASSED** (`1.20s`)
 
 ## Known Limitations
 - Multi-region persistence/database accounts are not included; player profiles/credits persist per browser via `localStorage`, and rooms are stored in server memory.

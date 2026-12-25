@@ -68,6 +68,7 @@ export class UIManager {
       btnEvents: document.getElementById('btn-events'),
       btnNews: document.getElementById('btn-news'),
       btnSettings: document.getElementById('btn-settings'),
+      btnMenuFullscreen: document.getElementById('btn-menu-fullscreen'),
       btnMenuExit: document.getElementById('btn-menu-exit'),
 
       modesScreen: document.getElementById('screen-modes'),
@@ -174,6 +175,7 @@ export class UIManager {
       actionProgressLabel: document.getElementById('action-progress-label'),
       actionProgressFill: document.getElementById('action-progress-fill'),
       lootPrompt: document.getElementById('loot-prompt'),
+      crosshair: document.getElementById('crosshair'),
       barShield: document.getElementById('bar-shield'),
       barHealth: document.getElementById('bar-health'),
       valShield: document.getElementById('val-shield'),
@@ -209,6 +211,7 @@ export class UIManager {
       btnPlayAgain: document.getElementById('btn-play-again'),
       btnResultsMenu: document.getElementById('btn-results-menu'),
       btnHudMute: document.getElementById('btn-hud-mute'),
+      btnHudFullscreen: document.getElementById('btn-hud-fullscreen'),
       btnHudPause: document.getElementById('btn-hud-pause'),
       btnReload: document.getElementById('btn-reload'),
 
@@ -350,6 +353,23 @@ export class UIManager {
     this.elements.btnHudMute?.addEventListener('click', clickWrap(handlers.onToggleMute));
     this.elements.btnHudPause?.addEventListener('click', clickWrap(handlers.onPause));
     this.elements.btnHudCamEye?.addEventListener('click', clickWrap(handlers.onToggleCamera));
+    const toggleFullscreen = () => {
+      handlers.onUiClick?.();
+      if (handlers.onToggleFullscreen) {
+        handlers.onToggleFullscreen();
+      } else if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      } else {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      }
+    };
+    this.elements.btnMenuFullscreen?.addEventListener('click', toggleFullscreen);
+    this.elements.btnHudFullscreen?.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', () => {
+      const isFs = Boolean(document.fullscreenElement);
+      this.elements.btnMenuFullscreen?.classList.toggle('active', isFs);
+      this.elements.btnHudFullscreen?.classList.toggle('active', isFs);
+    });
     this.elements.btnReload?.addEventListener('click', () => window.location.reload());
 
     this.elements.slotBtn0?.addEventListener('click', () => handlers.onSwitchSlot?.(0));
@@ -568,6 +588,22 @@ export class UIManager {
     this.elements.drawerScreen?.classList.add('active');
   }
 
+  closeTopModal() {
+    if (this.elements.settingsScreen?.classList.contains('active')) {
+      this.elements.settingsScreen.classList.remove('active');
+      return true;
+    }
+    if (this.elements.drawerScreen?.classList.contains('active')) {
+      this.closeDrawer();
+      return true;
+    }
+    if (this.elements.modesScreen?.classList.contains('active')) {
+      this._handlers.onBackToMenu?.();
+      return true;
+    }
+    return false;
+  }
+
   closeDrawer() {
     this.elements.drawerScreen?.classList.remove('active');
   }
@@ -589,9 +625,20 @@ export class UIManager {
   }
 
   syncMuteButton(muted) {
-    if (!this.elements.btnHudMute) return;
-    this.elements.btnHudMute.textContent = muted ? 'MUTE' : 'VOL';
-    this.elements.btnHudMute.classList.toggle('muted', Boolean(muted));
+    const btn = this.elements.btnHudMute;
+    if (!btn) return;
+    const isMuted = Boolean(muted);
+    btn.classList.toggle('muted', isMuted);
+    btn.setAttribute('aria-pressed', String(isMuted));
+    btn.setAttribute('title', isMuted ? 'Unmute Audio' : 'Mute Audio');
+    const iconOn = btn.querySelector('.icon-vol-on');
+    const iconOff = btn.querySelector('.icon-vol-off');
+    if (iconOn && iconOff) {
+      iconOn.classList.toggle('hidden', isMuted);
+      iconOff.classList.toggle('hidden', !isMuted);
+    } else {
+      btn.textContent = isMuted ? 'MUTE' : 'VOL';
+    }
   }
 
   setLoadingProgress(percent, status) {
@@ -930,6 +977,7 @@ export class UIManager {
       isTraining = false,
       zombieWave = 0,
       zombieAlive = 0,
+      adsHeld = false,
     } = context;
 
     this._fpsFrames += 1;
@@ -1026,6 +1074,17 @@ export class UIManager {
       if (this.elements.barShield) this.elements.barShield.style.width = `${player.shield}%`;
       if (this.elements.valHealth) this.elements.valHealth.textContent = String(Math.ceil(player.health));
       if (this.elements.valShield) this.elements.valShield.textContent = String(Math.ceil(player.shield));
+      this.elements.barHealth?.closest('.fn-bar-hp-row')?.classList.toggle(
+        'low-hp',
+        player.alive && player.health <= 30
+      );
+      if (this.elements.crosshair) {
+        const ch = this.elements.crosshair;
+        const moving = !player.isGrounded || player.horizontalSpeed > 2.2;
+        ch.classList.toggle('ads', Boolean(adsHeld));
+        ch.classList.toggle('spread', !adsHeld && moving);
+        ch.classList.toggle('reloading', player.reloadTimer > 0);
+      }
       if (this.elements.hudMedkits) this.elements.hudMedkits.textContent = String(player.medkits);
       if (this.elements.hudShields) this.elements.hudShields.textContent = String(player.shields);
 

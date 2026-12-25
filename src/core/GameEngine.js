@@ -132,6 +132,7 @@ export class GameEngine {
       },
       onToggleCamera: () => this.toggleCamera(),
       onPauseRequested: () => this.pause(),
+      onEscapeModal: () => this.uiManager?.closeTopModal(),
       onWheelZoom: (deltaY) => this.cameraManager?.adjustTpsDistance(deltaY),
       onSwitchSlot: (idx) => this.playerController?.switchSlot(idx),
       onToggleSlot: () => this.playerController?.toggleSlot(),
@@ -1537,7 +1538,8 @@ export class GameEngine {
         dt,
         this.playerController.position,
         this.cameraManager.yaw,
-        this.safeZoneManager
+        this.safeZoneManager,
+        this.zoneDevices
       );
       this.uiManager.updateHud(dt, {
         cameraMode: this.cameraManager.mode,
@@ -1556,6 +1558,7 @@ export class GameEngine {
         isTraining: this.activeMode === 'TRAINING_GROUND',
         zombieWave: this.zombieManager?.wave || 0,
         zombieAlive: this.zombieManager?.getAliveCount() || 0,
+        adsHeld: Boolean(this.inputManager?.adsHeld),
       });
     } else if (
       this.stateManager.is(GameState.MAIN_MENU) ||

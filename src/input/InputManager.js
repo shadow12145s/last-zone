@@ -192,6 +192,8 @@ export class InputManager {
       if (e.code === 'Escape') {
         if (this.enabled) {
           this._callbacks.onPauseRequested?.();
+        } else {
+          this._callbacks.onEscapeModal?.();
         }
         return;
       }
@@ -256,6 +258,9 @@ export class InputManager {
     });
 
     this._listen(window, 'blur', () => this.resetInputs());
+    this._listen(document, 'visibilitychange', () => {
+      if (document.hidden) this.resetInputs();
+    });
 
     // Mouse fire/ADS (Pointer Lock) + drag fallback
     this._listen(this.canvas, 'mousedown', (e) => {
@@ -428,6 +433,7 @@ export class InputManager {
           if (!this.enabled) return;
           e.preventDefault();
           this._callbacks.onUserInteract?.();
+          this.ui.touchFireBtn.setPointerCapture?.(e.pointerId);
           this.fireHeld = true;
           this.fireJustPressed = true;
         },
@@ -438,6 +444,7 @@ export class InputManager {
       };
       this._listen(this.ui.touchFireBtn, 'pointerup', releaseFire);
       this._listen(this.ui.touchFireBtn, 'pointercancel', releaseFire);
+      this._listen(this.ui.touchFireBtn, 'lostpointercapture', releaseFire);
     }
 
     if (this.ui.touchAimBtn) {

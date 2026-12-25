@@ -13,7 +13,8 @@
     "test:phase1": "node tests/phase1.verify.mjs",
     "test:br": "node tests/br.verify.mjs",
     "test:online": "node tests/online.verify.mjs",
-    "test": "pnpm run test:phase1 && pnpm run test:br && pnpm run test:online"
+    "test:ui": "node tests/ui.verify.mjs",
+    "test": "pnpm run test:phase1 && pnpm run test:br && pnpm run test:online && pnpm run test:ui"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
