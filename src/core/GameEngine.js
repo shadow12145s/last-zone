@@ -1402,7 +1402,7 @@ export class GameEngine {
     // Exit vehicle if currently driving
     if (this.playerController?.inVehicle) {
       const v = this.playerController.inVehicle;
-      const exitPos = v.getExitPosition();
+      const exitPos = v.getExitPosition(this.physicsManager);
       v.occupiedBy = null;
       this.playerController.inVehicle = null;
       this.playerController.teleport(exitPos.x, exitPos.y, exitPos.z);

@@ -6,22 +6,34 @@ const VEHICLE_HALF_W = 1.15;
 const VEHICLE_HALF_H = 0.85;
 const VEHICLE_HALF_L = 2.1;
 
+export const VEHICLE_SPECS = Object.freeze({
+  DESERT: { name: 'RECON BUGGY', maxSpeed: 25, reverseMax: -9.5, accel: 23, brakeDecel: 26, turnRate: 2.45, maxHealth: 220, wheelR: 0.44, wheels: 4, bodyW: 2.14, bodyL: 3.85, color: 'paint' },
+  MILITARY: { name: 'TACTICAL SUV', maxSpeed: 21, reverseMax: -8.5, accel: 17, brakeDecel: 25, turnRate: 2.05, maxHealth: 340, wheelR: 0.46, wheels: 4, bodyW: 2.24, bodyL: 4.15, color: 'alt' },
+  CAR: { name: 'STREET SEDAN', maxSpeed: 28, reverseMax: -10.5, accel: 22, brakeDecel: 30, turnRate: 2.35, maxHealth: 200, wheelR: 0.4, wheels: 4, bodyW: 2.02, bodyL: 4.1, color: 'paint' },
+  JEEP: { name: 'OFF-ROAD JEEP', maxSpeed: 23, reverseMax: -9.0, accel: 19, brakeDecel: 26, turnRate: 2.25, maxHealth: 260, wheelR: 0.48, wheels: 4, bodyW: 2.12, bodyL: 3.7, color: 'alt' },
+  MOTORCYCLE: { name: 'SCOUT BIKE', maxSpeed: 31, reverseMax: -6.0, accel: 27, brakeDecel: 30, turnRate: 2.9, maxHealth: 130, wheelR: 0.38, wheels: 2, bodyW: 0.72, bodyL: 2.2, color: 'paint' },
+  TRUCK: { name: 'CARGO TRUCK', maxSpeed: 18, reverseMax: -7.5, accel: 12, brakeDecel: 22, turnRate: 1.7, maxHealth: 420, wheelR: 0.52, wheels: 4, bodyW: 2.42, bodyL: 5.2, color: 'alt' },
+});
+
 /**
- * Authored low-poly tactical 4x4 Recon Buggy (PDF Blueprint Section 11).
- * Supports enter/exit, acceleration/braking/steering, terrain slope alignment,
- * wheel spin/steer animation, headlights/brake lights, vehicle HP & destruction cleanup.
+ * Authored tactical vehicle system (TASK 08) supporting 6 distinct archetypes:
+ * CAR, JEEP, MILITARY (SUV), DESERT (Off-road Buggy), MOTORCYCLE, and TRUCK.
+ * Features spring-damper suspension, braking nose-dive, motorcycle lean,
+ * wheel spin/steer animation, collision damage, anti-flip clamps,
+ * bridge-aware ground contact, and obstacle-safe exit raycasts.
  */
 export class VehicleController {
   constructor(id, variant = 'DESERT', sceneManager, physicsManager) {
     this.id = id;
-    this.variant = variant;
-    this.name = variant === 'MILITARY' ? 'TACTICAL SUV' : 'RECON BUGGY';
+    this.variant = VEHICLE_SPECS[variant] ? variant : 'DESERT';
+    this.spec = VEHICLE_SPECS[this.variant];
+    this.name = this.spec.name;
     this.sceneManager = sceneManager;
     this.physicsManager = physicsManager;
 
     this.alive = true;
-    this.health = 240;
-    this.maxHealth = 240;
+    this.health = this.spec.maxHealth;
+    this.maxHealth = this.spec.maxHealth;
     this.occupiedBy = null;
 
     this.position = new THREE.Vector3();
@@ -31,11 +43,11 @@ export class VehicleController {
     this.steerAngle = 0;
     this._wheelSpin = 0;
 
-    this.maxSpeed = variant === 'MILITARY' ? 20 : 24;
-    this.reverseMax = -9;
-    this.accel = variant === 'MILITARY' ? 16 : 21;
-    this.brakeDecel = 26;
-    this.turnRate = 2.15;
+    this.maxSpeed = this.spec.maxSpeed;
+    this.reverseMax = this.spec.reverseMax;
+    this.accel = this.spec.accel;
+    this.brakeDecel = this.spec.brakeDecel;
+    this.turnRate = this.spec.turnRate;
 
     this._root = new THREE.Group();
     this._root.name = `Vehicle_${this.id}`;
@@ -46,6 +58,10 @@ export class VehicleController {
     this._collider = null;
     this._pitch = 0;
     this._roll = 0;
+    this._suspY = 0;
+    this._suspVel = 0;
+    this._prevGroundY = 0;
+    this._crashCooldown = 0;
   }
 
   spawn(x, z, yaw = 0) {
@@ -82,15 +98,50 @@ export class VehicleController {
     this._brakeLights = [];
 
     const mats = getMaterialLibrary();
-    const paintMat = this.variant === 'MILITARY' ? mats.vehiclePaintAlt : mats.vehiclePaint;
+    const paintMat = this.spec.color === 'alt' ? mats.vehiclePaintAlt : mats.vehiclePaint;
+    const isBike = this.spec.wheels === 2;
+    const isTruck = this.variant === 'TRUCK';
 
     // Grounded contact shadow disc
-    const shadow = createContactShadowMesh(2.55);
-    shadow.scale.set(0.75, 1, 1.12);
+    const shadow = createContactShadowMesh(isBike ? 1.45 : isTruck ? 3.05 : 2.55);
+    shadow.scale.set(isBike ? 0.45 : 0.78, 1, isTruck ? 1.25 : 1.08);
     this._root.add(shadow);
 
+    if (isBike) {
+      // Narrow 2-wheel Scout Dirt Bike silhouette
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 1.75), mats.vehicleRollCage);
+      frame.position.set(0, 0.72, 0);
+      frame.castShadow = true;
+      const tank = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 0.85), paintMat);
+      tank.position.set(0, 1.06, -0.18);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.78), mats.rubber);
+      seat.position.set(0, 0.98, 0.48);
+      const handlebar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.1), mats.trim);
+      handlebar.position.set(0, 1.24, -0.68);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.1), mats.emissiveAmber);
+      hl.position.set(0, 1.06, -0.92);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.08), mats.emissiveRed);
+      tl.position.set(0, 0.92, 0.96);
+      this._root.add(frame, tank, seat, handlebar, hl, tl);
+      this._brakeLights.push(tl);
+
+      const tireGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.2, 12);
+      tireGeo.rotateZ(Math.PI * 0.5);
+      for (const [wz, isFront] of [[-0.82, true], [0.82, false]]) {
+        const steerPivot = new THREE.Group();
+        steerPivot.position.set(0, 0.38, wz);
+        const wMesh = new THREE.Mesh(tireGeo, mats.rubber);
+        wMesh.castShadow = true;
+        steerPivot.add(wMesh);
+        this._root.add(steerPivot);
+        this._wheels.push(wMesh);
+        if (isFront) this._frontWheelPivots.push(steerPivot);
+      }
+      return;
+    }
+
     // Lower chassis frame
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.42, 4.1), mats.darkSteel);
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(this.spec.bodyW * 0.96, 0.42, this.spec.bodyL), mats.darkSteel);
     chassis.position.set(0, 0.56, 0);
     chassis.castShadow = true;
     chassis.receiveShadow = true;
@@ -98,8 +149,8 @@ export class VehicleController {
     this._root.add(chassis);
 
     // Sculpted upper body hull
-    const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.46, 3.85), paintMat);
-    lowerBody.position.set(0, 0.92, -0.05);
+    const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(this.spec.bodyW, isTruck ? 0.62 : 0.46, this.spec.bodyL * 0.94), paintMat);
+    lowerBody.position.set(0, isTruck ? 1.0 : 0.92, -0.05);
     lowerBody.castShadow = true;
     lowerBody.receiveShadow = true;
     this._root.add(lowerBody);
@@ -211,12 +262,51 @@ export class VehicleController {
     return this._collider ? this._collider.handle : null;
   }
 
-  getExitPosition() {
+  get speedKmh() {
+    return Math.round(Math.abs(this.speed) * 3.6);
+  }
+
+  get healthPct() {
+    return Math.round((this.health / Math.max(1, this.maxHealth)) * 100);
+  }
+
+  /**
+   * Obstacle-safe exit position: probes right -> left -> rear -> roof via Rapier raycasts
+   * so players never exit trapped inside solid walls or obstacles.
+   */
+  getExitPosition(physicsManager = this.physicsManager) {
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
-    const ex = this.position.x + rightX * 2.15;
-    const ez = this.position.z + rightZ * 2.15;
-    return { x: ex, y: getTerrainHeight(ex, ez) + 0.3, z: ez };
+    const backX = Math.sin(this.yaw);
+    const backZ = Math.cos(this.yaw);
+    const candidates = [
+      [rightX * 2.35, rightZ * 2.35],
+      [-rightX * 2.35, -rightZ * 2.35],
+      [backX * 2.85, backZ * 2.85],
+      [0, 0, 2.35], // fallback safely above vehicle roof
+    ];
+    for (const [ox, oz, oy = 0] of candidates) {
+      const ex = this.position.x + ox;
+      const ez = this.position.z + oz;
+      if (oy > 0) {
+        return { x: ex, y: this.position.y + oy, z: ez };
+      }
+      if (physicsManager?.castRay) {
+        const hit = physicsManager.castRay(
+          this.position.x,
+          this.position.y + 1.1,
+          this.position.z,
+          ox / Math.hypot(ox, oz),
+          0,
+          oz / Math.hypot(ox, oz),
+          Math.hypot(ox, oz) + 0.5,
+          this._collider
+        );
+        if (hit && hit.timeOfImpact < Math.hypot(ox, oz)) continue;
+      }
+      return { x: ex, y: getTerrainHeight(ex, ez) + 0.3, z: ez };
+    }
+    return { x: this.position.x, y: this.position.y + 2.4, z: this.position.z };
   }
 
   takeDamage(amount) {
@@ -278,19 +368,37 @@ export class VehicleController {
     const nextY = getTerrainHeight(clampedX, clampedZ);
     const slope = getTerrainSlope(clampedX, clampedZ);
 
+    if (this._crashCooldown > 0) this._crashCooldown = Math.max(0, this._crashCooldown - dt);
+
     const blocked =
       nextY < ISLAND_CONFIG.waterLevel - 0.15 ||
       slope > 0.85 ||
-      (isBlockedFn && isBlockedFn(clampedX, clampedZ, 1.8));
+      (isBlockedFn && isBlockedFn(clampedX, clampedZ, this.spec.bodyW * 0.82));
 
     if (blocked) {
+      const impactSpeed = Math.abs(this.speed);
+      if (impactSpeed > 10.5 && this._crashCooldown <= 0) {
+        const dmg = Math.round((impactSpeed - 8.5) * 1.4);
+        this.takeDamage(dmg);
+        this._crashCooldown = 0.45;
+      }
       this.speed *= -0.25;
+      this._suspVel -= 1.8;
     } else {
+      const deltaY = nextY - this._prevGroundY;
+      this._prevGroundY = nextY;
+      this._suspVel -= Math.max(-2.5, Math.min(2.5, deltaY * 6.0));
       this.position.set(clampedX, Math.max(ISLAND_CONFIG.waterLevel - 0.1, nextY), clampedZ);
       this.velocity.set(fx * this.speed, 0, fz * this.speed);
     }
 
-    // Terrain pitch & roll alignment
+    // Spring-damper suspension bounce
+    const k = 42;
+    const damp = 8.5;
+    this._suspVel += (-k * this._suspY - damp * this._suspVel) * dt;
+    this._suspY = Math.max(-0.18, Math.min(0.18, this._suspY + this._suspVel * dt));
+
+    // Terrain pitch & roll alignment + anti-flip clamp + motorcycle turn lean
     const frontY = getTerrainHeight(this.position.x + fx * 1.4, this.position.z + fz * 1.4);
     const backY = getTerrainHeight(this.position.x - fx * 1.4, this.position.z - fz * 1.4);
     const rightX = Math.cos(this.yaw);
@@ -298,8 +406,10 @@ export class VehicleController {
     const rightY = getTerrainHeight(this.position.x + rightX * 1.0, this.position.z + rightZ * 1.0);
     const leftY = getTerrainHeight(this.position.x - rightX * 1.0, this.position.z - rightZ * 1.0);
 
-    const targetPitch = Math.atan2(frontY - backY, 2.8);
-    const targetRoll = Math.atan2(leftY - rightY, 2.0);
+    const accelDive = throttle > 0.1 ? -0.045 : throttle < -0.1 || handbrake ? 0.055 : 0;
+    const targetPitch = Math.max(-0.42, Math.min(0.42, Math.atan2(frontY - backY, 2.8) + accelDive));
+    const bikeLean = this.spec.wheels === 2 ? -steerInput * Math.min(1, Math.abs(this.speed) / 14) * 0.34 : 0;
+    const targetRoll = Math.max(-0.42, Math.min(0.42, Math.atan2(leftY - rightY, 2.0) + bikeLean));
     this._pitch += (targetPitch - this._pitch) * Math.min(1, 9 * dt);
     this._roll += (targetRoll - this._roll) * Math.min(1, 9 * dt);
 
@@ -311,7 +421,7 @@ export class VehicleController {
       });
     }
 
-    this._wheelSpin += (this.speed / 0.44) * dt;
+    this._wheelSpin += (this.speed / (this.spec.wheelR || 0.44)) * dt;
     if (this._brakeLights.length > 0) {
       const braking = throttle < -0.1 || handbrake;
       for (const light of this._brakeLights) {
@@ -323,7 +433,7 @@ export class VehicleController {
 
   updateVisuals() {
     if (!this.alive) return;
-    this._root.position.copy(this.position);
+    this._root.position.set(this.position.x, this.position.y + this._suspY, this.position.z);
     this._root.rotation.set(this._pitch, this.yaw, this._roll, 'YXZ');
 
     for (const p of this._frontWheelPivots) {

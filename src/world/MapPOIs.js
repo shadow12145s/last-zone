@@ -61,15 +61,15 @@ export const EXPANDED_LOOT_SPOTS = Object.freeze([
 ]);
 
 export const EXPANDED_VEHICLE_SPAWNS = Object.freeze([
-  // Central Outpost clearing
+  // Central Outpost clearing (Off-road Buggy + Armored SUV)
   { x: 12, z: 18, yaw: Math.PI * 0.5, variant: 'DESERT' },
   { x: -16, z: 32, yaw: -Math.PI * 0.4, variant: 'MILITARY' },
-  // Metro City avenue
-  { x: -124, z: -12, yaw: Math.PI * 0.5, variant: 'DESERT' },
-  // Skyline Airfield apron
-  { x: -24, z: -158, yaw: Math.PI * 0.5, variant: 'MILITARY' },
-  // Iron Fort Military Base gate
-  { x: 122, z: -48, yaw: -Math.PI * 0.5, variant: 'MILITARY' },
-  // Foundry Works / Harbor highway
-  { x: 120, z: 108, yaw: 0.2, variant: 'DESERT' },
+  // Metro City avenue (Fast Street Sedan)
+  { x: -124, z: -12, yaw: Math.PI * 0.5, variant: 'CAR' },
+  // Skyline Airfield apron (Fast Scout Motorcycle)
+  { x: -24, z: -158, yaw: Math.PI * 0.5, variant: 'MOTORCYCLE' },
+  // Iron Fort Military Base gate (Tactical 4x4 Jeep)
+  { x: 122, z: -48, yaw: -Math.PI * 0.5, variant: 'JEEP' },
+  // Foundry Works / Harbor highway (Heavy Cargo Truck)
+  { x: 120, z: 108, yaw: 0.2, variant: 'TRUCK' },
 ]);
