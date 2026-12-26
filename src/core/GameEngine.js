@@ -15,6 +15,11 @@ import { DynamicPropsManager } from '../world/DynamicPropsManager.js';
 import { VolumetricFog } from '../world/VolumetricFog.js';
 import { LootManager, LootType } from '../world/LootManager.js';
 import { getEffectiveWeaponStats, isAmmoCompatible } from '../world/LootDefs.js';
+import {
+  resolveHitZone,
+  computeDistanceFalloff,
+  HIT_ZONE_MULT,
+} from '../combat/DamageSystem.js';
 import { SafeZoneManager } from '../world/SafeZoneManager.js';
 import { ZoneDevices } from '../world/ZoneDevices.js';
 import { CombatEffectsManager } from '../combat/CombatEffectsManager.js';
@@ -1215,6 +1220,29 @@ export class GameEngine {
     if (!weapon) return;
     const def = getEffectiveWeaponStats(weapon);
 
+    // Handle active 3-round burst queue (STRIKER-X3 PULSE)
+    if (this._burstQueue > 0) {
+      this._burstTimer -= dt;
+      if (player.reloadTimer > 0 || player.healingType || weapon.id !== this._burstWeaponId) {
+        this._burstQueue = 0;
+      } else if (this._burstTimer <= 0) {
+        if (weapon.mag > 0) {
+          if (this.activeMode !== 'TRAINING_GROUND') weapon.mag -= 1;
+          player.shotsFired += 1;
+          player.triggerRecoilVisual();
+          this.cameraManager.applyRecoil(def.recoilKick * 0.72);
+          this.audioManager.playWeaponFire(def.id, def.fireVolume ?? 1.0);
+          this.uiManager.minimap.addGunfirePing(player.position.x, player.position.z);
+          this._fireRaycastShots(player, def);
+          this._burstQueue -= 1;
+          this._burstTimer = 0.068;
+        } else {
+          this._burstQueue = 0;
+        }
+      }
+      return;
+    }
+
     const trigger = def.automatic
       ? this.inputManager.fireHeld
       : this.inputManager.consumeFireJustPressed();
@@ -1237,10 +1265,17 @@ export class GameEngine {
       player.shotsFired += 1;
       player.triggerRecoilVisual();
       this.cameraManager.applyRecoil(def.recoilKick);
-      this.audioManager.playWeaponFire(def.id, 1.0);
+      this.audioManager.playWeaponFire(def.id, def.fireVolume ?? 1.0);
       this.uiManager.minimap.addGunfirePing(player.position.x, player.position.z);
 
       this._fireRaycastShots(player, def);
+
+      // Queue 2 follow-up rounds for 3-round BURST pulse rifle
+      if (def.id === 'BURST' && weapon.mag > 0) {
+        this._burstQueue = 2;
+        this._burstTimer = 0.068;
+        this._burstWeaponId = weapon.id;
+      }
     }
   }
 
@@ -1628,8 +1663,11 @@ export class GameEngine {
 
         const hitBot = this.botManager.getBotByColliderHandle(hit.collider.handle);
         if (hitBot && hitBot.alive) {
-          const isHeadshot = this._hitPoint.y - hitBot.position.y >= 1.38;
-          const dmg = def.damage * (isHeadshot ? def.headshotMult : 1);
+          const hitZone = resolveHitZone(this._hitPoint.y - hitBot.position.y);
+          const isHeadshot = hitZone === 'HEAD';
+          const falloff = computeDistanceFalloff(hit.timeOfImpact, def.range || 160);
+          const zoneMult = isHeadshot ? def.headshotMult : HIT_ZONE_MULT[hitZone] ?? 1.0;
+          const dmg = Math.max(1, Math.round(def.damage * zoneMult * falloff));
           const result = hitBot.takeDamage(dmg);
 
           player.shotsHit += 1;
@@ -2003,6 +2041,7 @@ export class GameEngine {
           showViewmodel: this.playerController.alive && !this.playerController.inVehicle,
           isMoving: this.playerController.horizontalSpeed > 0.35,
           isSprinting: this.playerController.isSprinting,
+          isReloading: this.playerController.reloadTimer > 0,
         }
       );
 

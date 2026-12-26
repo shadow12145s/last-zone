@@ -10,6 +10,7 @@ import {
   BACKPACK_CAPS,
   WEAPON_AMMO_FAMILY,
   isAmmoCompatible,
+  isAttachmentCompatible,
   getEffectiveWeaponStats,
 } from '../world/LootDefs.js';
 import {
@@ -623,6 +624,7 @@ export class PlayerController {
       const def = ATTACHMENT_DEFS[item.itemId];
       const w = this.activeWeapon || this.slots[0] || this.slots[1];
       if (!def || !w) return false;
+      if (!isAttachmentCompatible(def.id, w.id)) return false;
       if (!w.attachments) w.attachments = {};
       const curId = w.attachments[def.slot];
       const curDef = curId ? ATTACHMENT_DEFS[curId] : null;

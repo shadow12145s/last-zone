@@ -83,7 +83,27 @@ export const ATTACHMENT_DEFS = Object.freeze({
   MAG_QUICK: { id: 'MAG_QUICK', slot: 'mag', tier: 2, label: 'QUICKDRAW MAG', rarity: 'EPIC', magMult: 1.25, reloadMult: 0.72, detail: '+25% mag, faster reload' },
   GRIP_ANGLED: { id: 'GRIP_ANGLED', slot: 'grip', tier: 1, label: 'ANGLED GRIP', rarity: 'UNCOMMON', recoilMult: 0.82, hipSpreadMult: 0.78, detail: '-22% hip spread' },
   GRIP_VERT: { id: 'GRIP_VERT', slot: 'grip', tier: 2, label: 'VERTICAL GRIP', rarity: 'EPIC', recoilMult: 0.68, hipSpreadMult: 0.88, detail: '-32% recoil kick' },
+  MUZZLE_COMP: { id: 'MUZZLE_COMP', slot: 'muzzle', tier: 1, label: 'COMPENSATOR', rarity: 'RARE', recoilMult: 0.78, flashScale: 0.9, volumeMult: 1.0, detail: '-22% muzzle recoil' },
+  MUZZLE_SUPP: { id: 'MUZZLE_SUPP', slot: 'muzzle', tier: 2, label: 'SUPPRESSOR', rarity: 'EPIC', recoilMult: 0.9, flashScale: 0.35, volumeMult: 0.42, detail: 'Stealth flash & sound' },
 });
+
+export const ATTACHMENT_COMPAT = Object.freeze({
+  SCOPE_DOT: ['AR', 'SMG', 'SHOTGUN', 'LMG', 'BURST', 'PISTOL'],
+  SCOPE_4X: ['AR', 'SMG', 'LMG', 'BURST', 'SNIPER'],
+  SCOPE_8X: ['SNIPER', 'AR', 'BURST'],
+  MAG_EXT: ['AR', 'SMG', 'SHOTGUN', 'SNIPER', 'LMG', 'BURST', 'PISTOL'],
+  MAG_QUICK: ['AR', 'SMG', 'SHOTGUN', 'SNIPER', 'LMG', 'BURST', 'PISTOL'],
+  GRIP_ANGLED: ['AR', 'SMG', 'LMG', 'BURST'],
+  GRIP_VERT: ['AR', 'SMG', 'LMG', 'BURST'],
+  MUZZLE_COMP: ['AR', 'SMG', 'LMG', 'BURST', 'SNIPER', 'PISTOL'],
+  MUZZLE_SUPP: ['AR', 'SMG', 'BURST', 'SNIPER', 'PISTOL'],
+});
+
+export function isAttachmentCompatible(attachId, weaponId) {
+  const allowed = ATTACHMENT_COMPAT[attachId];
+  if (!allowed) return false;
+  return allowed.includes(weaponId);
+}
 
 export const HELMET_REDUCTION = Object.freeze([0, 0.2, 0.35, 0.5]);
 export const ARMOR_REDUCTION = Object.freeze([0, 0.15, 0.3, 0.45]);
@@ -107,6 +127,7 @@ export function getEffectiveWeaponStats(weaponInstance) {
   const scope = att.scope ? ATTACHMENT_DEFS[att.scope] : null;
   const mag = att.mag ? ATTACHMENT_DEFS[att.mag] : null;
   const grip = att.grip ? ATTACHMENT_DEFS[att.grip] : null;
+  const muzzle = att.muzzle ? ATTACHMENT_DEFS[att.muzzle] : null;
 
   return {
     ...base,
@@ -115,7 +136,10 @@ export function getEffectiveWeaponStats(weaponInstance) {
     adsFov: Math.max(20, Math.round(base.adsFov * (scope?.adsFovMult ?? 1))),
     adsSpread: base.adsSpread * (scope?.adsSpreadMult ?? 1),
     hipSpread: base.hipSpread * (grip?.hipSpreadMult ?? 1),
-    recoilKick: base.recoilKick * (grip?.recoilMult ?? 1),
+    recoilKick: base.recoilKick * (grip?.recoilMult ?? 1) * (muzzle?.recoilMult ?? 1),
+    fireVolume: muzzle?.volumeMult ?? 1.0,
+    flashScale: muzzle?.flashScale ?? 1.0,
+    suppressed: muzzle?.id === 'MUZZLE_SUPP',
   };
 }
 
@@ -186,8 +210,8 @@ export function rollLootItem(rand, zoneTier = 'STANDARD') {
   // Weapon Attachments (12%)
   const attPool =
     zoneTier === 'MILITARY'
-      ? ['SCOPE_4X', 'SCOPE_8X', 'MAG_EXT', 'MAG_QUICK', 'GRIP_VERT', 'SCOPE_DOT']
-      : ['SCOPE_DOT', 'SCOPE_4X', 'MAG_EXT', 'GRIP_ANGLED', 'GRIP_VERT'];
+      ? ['SCOPE_4X', 'SCOPE_8X', 'MAG_EXT', 'MAG_QUICK', 'GRIP_VERT', 'MUZZLE_SUPP', 'MUZZLE_COMP', 'SCOPE_DOT']
+      : ['SCOPE_DOT', 'SCOPE_4X', 'MAG_EXT', 'GRIP_ANGLED', 'GRIP_VERT', 'MUZZLE_COMP'];
   const id = attPool[Math.floor(rand() * attPool.length)];
   return { type: LootType.ATTACHMENT, itemId: id, rarity: ATTACHMENT_DEFS[id].rarity };
 }

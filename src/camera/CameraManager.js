@@ -37,6 +37,10 @@ export class CameraManager {
     this._fpsWeaponId = null;
     this._fpsRecoilZ = 0;
     this._fpsBobPhase = 0;
+    this._fpsIdlePhase = 0;
+    this._fpsSwitchAnim = 0;
+    this._fpsAdsBlend = 0;
+    this._fpsReloadAnim = 0;
     this.camera.add(this._fpsRoot);
 
     // Pre-allocated scratch vectors
@@ -99,6 +103,7 @@ export class CameraManager {
   _syncFpsWeapon(weaponId) {
     if (this._fpsWeaponId === weaponId) return;
     this._fpsWeaponId = weaponId;
+    this._fpsSwitchAnim = 1.0;
     this._fpsRoot.clear();
     if (!weaponId) return;
     const mesh = buildWeaponMesh(weaponId);
@@ -145,15 +150,36 @@ export class CameraManager {
       this._fpsRoot.visible = showVm;
       if (showVm) {
         this._syncFpsWeapon(options.weaponId);
+        this._fpsIdlePhase += dt * 1.8;
         if (options.isMoving) {
-          this._fpsBobPhase += dt * (options.isSprinting ? 12 : 8);
+          this._fpsBobPhase += dt * (options.isSprinting ? 12.5 : 8.2);
         }
-        const bobX = options.isMoving ? Math.cos(this._fpsBobPhase * 0.5) * 0.012 : 0;
-        const bobY = options.isMoving ? Math.sin(this._fpsBobPhase) * 0.012 : 0;
-        const adsX = options.isAiming ? 0.06 : 0.22;
-        const adsY = options.isAiming ? -0.17 : -0.21;
-        this._fpsRoot.position.set(adsX + bobX, adsY + bobY, -0.44 + this._fpsRecoilZ);
-        this._fpsRoot.rotation.x = this._fpsRecoilZ * 1.4;
+        if (this._fpsSwitchAnim > 0) {
+          this._fpsSwitchAnim = Math.max(0, this._fpsSwitchAnim - dt * 4.2);
+        }
+        const targetAds = options.isAiming ? 1 : 0;
+        this._fpsAdsBlend += (targetAds - this._fpsAdsBlend) * Math.min(1, dt * 14);
+        const targetReload = options.isReloading ? 1 : 0;
+        this._fpsReloadAnim += (targetReload - this._fpsReloadAnim) * Math.min(1, dt * 9.5);
+
+        const idleX = Math.sin(this._fpsIdlePhase * 0.7) * 0.004 * (1 - this._fpsAdsBlend * 0.7);
+        const idleY = Math.cos(this._fpsIdlePhase * 1.4) * 0.004 * (1 - this._fpsAdsBlend * 0.7);
+        const bobScale = options.isMoving ? (1 - this._fpsAdsBlend * 0.65) : 0;
+        const bobX = Math.cos(this._fpsBobPhase * 0.5) * 0.014 * bobScale;
+        const bobY = Math.sin(this._fpsBobPhase) * 0.014 * bobScale;
+
+        const baseX = 0.22 + (0.04 - 0.22) * this._fpsAdsBlend;
+        const baseY = -0.21 + (-0.165 - -0.21) * this._fpsAdsBlend;
+        const baseZ = -0.44 + (-0.36 - -0.44) * this._fpsAdsBlend;
+        const dipY = -this._fpsSwitchAnim * 0.16 - this._fpsReloadAnim * 0.14;
+        const sprintTilt = options.isSprinting && !options.isAiming ? -0.18 : 0;
+
+        this._fpsRoot.position.set(baseX + idleX + bobX, baseY + idleY + bobY + dipY, baseZ + this._fpsRecoilZ);
+        this._fpsRoot.rotation.set(
+          this._fpsRecoilZ * 1.45 - this._fpsReloadAnim * 0.48 + sprintTilt,
+          this._fpsReloadAnim * 0.22,
+          this._fpsSwitchAnim * 0.35 + (options.isSprinting ? 0.12 : 0)
+        );
       }
       return;
     }
