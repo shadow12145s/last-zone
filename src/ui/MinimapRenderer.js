@@ -1,4 +1,10 @@
-import { ISLAND_CONFIG, getRoadFactor, getTerrainHeight } from '../world/TerrainNoise.js';
+import {
+  ISLAND_CONFIG,
+  getActiveMapId,
+  getRoadFactor,
+  getTerrainHeight,
+} from '../world/TerrainNoise.js';
+import { getMapPOIs } from '../world/MapPOIs.js';
 
 /**
  * Renders the tactical minimap with a pre-baked terrain image,
@@ -24,6 +30,7 @@ export class MinimapRenderer {
 
     const worldSize = ISLAND_CONFIG.size;
     const half = worldSize * 0.5;
+    const isDesert = getActiveMapId() === 'REDROCK_CANYON';
 
     for (let py = 0; py < this.size; py += 1) {
       const wz = -half + (py / this.size) * worldSize;
@@ -33,28 +40,29 @@ export class MinimapRenderer {
         const road = getRoadFactor(wx, wz);
         const idx = (py * this.size + px) * 4;
 
-        let r = 24;
-        let g = 88;
-        let b = 128;
+        let r = isDesert ? 26 : 20;
+        let g = isDesert ? 112 : 84;
+        let b = isDesert ? 116 : 126;
 
-        if (h >= 0) {
-          if (h < 1.8) {
-            r = 210;
-            g = 186;
-            b = 132;
+        const waterCutoff = isDesert ? -0.6 : 0;
+        if (h >= waterCutoff) {
+          if (h < waterCutoff + 1.6) {
+            r = isDesert ? 214 : 210;
+            g = isDesert ? 156 : 186;
+            b = isDesert ? 98 : 132;
           } else if (road > 0.25) {
-            r = 104;
-            g = 98;
-            b = 92;
-          } else if (h > 17) {
-            r = 115;
-            g = 122;
-            b = 128;
+            r = isDesert ? 112 : 108;
+            g = isDesert ? 94 : 104;
+            b = isDesert ? 82 : 98;
+          } else if (h > 20) {
+            r = isDesert ? 132 : 120;
+            g = isDesert ? 74 : 126;
+            b = isDesert ? 54 : 134;
           } else {
-            const shade = Math.min(1, h / 16);
-            r = Math.round(62 + shade * 30);
-            g = Math.round(112 + shade * 32);
-            b = Math.round(56 + shade * 18);
+            const shade = Math.min(1, h / 18);
+            r = Math.round((isDesert ? 168 : 58) + shade * 28);
+            g = Math.round((isDesert ? 104 : 108) + shade * 32);
+            b = Math.round((isDesert ? 64 : 52) + shade * 18);
           }
         }
 
@@ -66,6 +74,34 @@ export class MinimapRenderer {
     }
 
     octx.putImageData(img, 0, 0);
+
+    // Draw clean airfield runway strip & POI labels on the baked minimap
+    const mapScale = this.size / worldSize;
+    const toX = (wx) => (wx + half) * mapScale;
+    const toY = (wz) => (wz + half) * mapScale;
+
+    octx.fillStyle = '#475569';
+    octx.fillRect(toX(-80), toY(-186), 140 * mapScale, 16 * mapScale);
+
+    // Highlight major POI footprints & tiny legible names
+    const pois = getMapPOIs(getActiveMapId());
+    octx.textAlign = 'center';
+    octx.textBaseline = 'middle';
+    octx.font = 'bold 7px system-ui, sans-serif';
+    for (const poi of pois) {
+      if (poi.kind === 'compound') continue;
+      const mx = toX(poi.x);
+      const my = toY(poi.z);
+      octx.fillStyle = 'rgba(226, 232, 240, 0.22)';
+      octx.beginPath();
+      octx.arc(mx, my, Math.max(4, poi.r * mapScale * 0.45), 0, Math.PI * 2);
+      octx.fill();
+      octx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      octx.fillText(poi.label, mx + 0.6, my + 0.6);
+      octx.fillStyle = '#f8fafc';
+      octx.fillText(poi.label, mx, my);
+    }
+
     this._terrainCache = offscreen;
     this._pings = [];
   }

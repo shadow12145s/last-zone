@@ -1946,7 +1946,7 @@ export class GameEngine {
         }
       );
 
-      this.environmentManager.update(this._elapsedTime);
+      this.environmentManager.update(this._elapsedTime, this.cameraManager.camera.position);
       this.volumetricFog?.update(this._elapsedTime, this.cameraManager.camera.position);
       this.sceneManager.updateSkyTime(this._elapsedTime);
       this.sceneManager.updateSunTarget(
@@ -2014,7 +2014,7 @@ export class GameEngine {
     ) {
       this._elapsedTime += dt;
       this.lobbyStage?.update(dt, this.cameraManager.camera);
-      this.environmentManager?.update(this._elapsedTime);
+      this.environmentManager?.update(this._elapsedTime, this.cameraManager.camera.position);
       this.volumetricFog?.update(this._elapsedTime, this.cameraManager.camera.position);
       this.sceneManager.updateSkyTime(this._elapsedTime);
       this.sceneManager.updateSunTarget(14, 12);

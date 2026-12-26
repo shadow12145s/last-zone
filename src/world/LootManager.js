@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight, seededRandom } from './TerrainNoise.js';
+import { EXPANDED_LOOT_SPOTS } from './MapPOIs.js';
 import { WEAPON_IDS, WeaponDefs } from '../weapons/WeaponDefs.js';
 
 export const LootType = Object.freeze({
@@ -9,18 +10,7 @@ export const LootType = Object.freeze({
   AMMO: 'AMMO',
 });
 
-const COMPOUND_LOOT_SPOTS = [
-  // Central Outpost
-  [-3.2, 8.2], [3.2, 8.5], [0, 12.2], [4.5, 13.5], [-4.5, 12.5], [0, 18.0],
-  // East Warehouse
-  [53.5, -12.0], [58.5, -11.5], [56.0, -5.0], [53.0, -1.5], [58.5, 0.5],
-  // North Watchtower
-  [-38.0, -60.0], [-35.5, -57.5], [-41.0, -62.5], [-34.0, -63.0],
-  // West Bunker
-  [-72.0, 34.0], [-69.5, 31.5], [-74.5, 36.5], [-68.0, 37.5],
-  // South Harbor
-  [12.0, 94.0], [12.0, 108.0], [6.5, 90.0], [15.5, 91.0],
-];
+const COMPOUND_LOOT_SPOTS = EXPANDED_LOOT_SPOTS;
 
 /**
  * Spawns and manages ground loot, supply pickups, and elimination loot drops.
@@ -62,11 +52,11 @@ export class LootManager {
       }
     }
 
-    // Scattered island loot
+    // Scattered expanded island loot
     let spawned = 0;
-    for (let attempts = 0; attempts < 250 && spawned < 34; attempts += 1) {
-      const x = (rand() * 2 - 1) * 115;
-      const z = (rand() * 2 - 1) * 115;
+    for (let attempts = 0; attempts < 520 && spawned < 68; attempts += 1) {
+      const x = (rand() * 2 - 1) * 230;
+      const z = (rand() * 2 - 1) * 230;
       const y = getTerrainHeight(x, z);
       if (y < 1.2) continue;
 

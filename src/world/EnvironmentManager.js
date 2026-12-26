@@ -13,6 +13,7 @@ import {
 } from '../engine/ProceduralTextures.js';
 import { getMaterialLibrary } from '../engine/MaterialLibrary.js';
 import { WaterSystem } from './WaterSystem.js';
+import { ExpandedWorldBuilder } from './ExpandedWorldBuilder.js';
 
 /**
  * Builds and manages VEYRON ISLAND: terrain, ocean water, roads,
@@ -28,6 +29,7 @@ export class EnvironmentManager {
     this._root.name = 'VeyronIsland';
     this._waterMesh = null;
     this._waterSystem = null;
+    this._expandedWorld = null;
     this._turbineRotors = [];
     this._buildingObstructions = [];
   }
@@ -40,6 +42,8 @@ export class EnvironmentManager {
     this._buildTerrain();
     this._buildWater();
     this._buildCompounds();
+    this._expandedWorld = new ExpandedWorldBuilder(this.physicsManager, this._buildingObstructions);
+    this._expandedWorld.build(this._root);
     this._buildInstancedTrees();
     this._buildInstancedRocks();
     this._buildInstancedGrass();
@@ -275,38 +279,7 @@ export class EnvironmentManager {
       addBox(compoundGroup, gx + 5.8, gy + 0.7, gz + 3.2, 1.4, 1.0, 2.4, matWood, 0.25);
     }
 
-    // 5. South Harbor Dock extending into Veyron Bay (x=12, z=92..118)
-    {
-      const gx = 12;
-      const gy = 1.6;
-      this._buildingObstructions.push({ x: gx, z: 102, r: 14 });
-
-      // Wooden pier deck
-      addBox(compoundGroup, gx, gy, 103, 4.4, 0.35, 24, matWood);
-      // Dock pilings
-      for (let pz = 93; pz <= 114; pz += 5) {
-        addBox(compoundGroup, gx - 1.9, gy - 1.0, pz, 0.45, 2.4, 0.45, matDarkSteel);
-        addBox(compoundGroup, gx + 1.9, gy - 1.0, pz, 0.45, 2.4, 0.45, matDarkSteel);
-      }
-      // Small harbor shed at dock entrance
-      const shedY = getTerrainHeight(gx - 5.5, 90);
-      addBox(compoundGroup, gx - 5.5, shedY + 1.4, 90, 4.8, 2.6, 4.8, matWood);
-      addBox(compoundGroup, gx - 5.5, shedY + 2.9, 90, 5.4, 0.4, 5.4, matAccentOrange);
-    }
-
-    // 6. Coastal Harbor Bridge (crosses Veyron Bay inlet x=12..34, z=104)
-    {
-      const bx = 23;
-      const bz = 104;
-      const by = 2.6;
-      this._buildingObstructions.push({ x: bx, z: bz, r: 10 });
-
-      addBox(compoundGroup, bx, by, bz, 18, 0.35, 3.6, matWood);
-      addBox(compoundGroup, bx - 9.2, by - 0.5, bz, 3.6, 0.6, 3.6, matWood, 0.25);
-      addBox(compoundGroup, bx + 9.2, by - 0.5, bz, 3.6, 0.6, 3.6, matWood, -0.25);
-      addBox(compoundGroup, bx, by + 0.55, bz - 1.7, 17.8, 0.7, 0.2, matDarkSteel);
-      addBox(compoundGroup, bx, by + 0.55, bz + 1.7, 17.8, 0.7, 0.2, matDarkSteel);
-    }
+    // 5. Harbor & Bridges are now built by ExpandedWorldBuilder across the 640x640 river & bay!
 
     // 7. Waiting Plaza Dome Outpost + Road Lantern Bollards (x=14, z=4)
     {
@@ -466,10 +439,10 @@ export class EnvironmentManager {
     const pineTransforms = [];
     const palmTransforms = [];
 
-    const maxAttempts = 950;
-    for (let i = 0; i < maxAttempts && pineTransforms.length + palmTransforms.length < 210; i += 1) {
-      const x = (rand() * 2 - 1) * 145;
-      const z = (rand() * 2 - 1) * 145;
+    const maxAttempts = 2200;
+    for (let i = 0; i < maxAttempts && pineTransforms.length + palmTransforms.length < 420; i += 1) {
+      const x = (rand() * 2 - 1) * 268;
+      const z = (rand() * 2 - 1) * 268;
       const y = getTerrainHeight(x, z);
       const slope = getTerrainSlope(x, z);
       const road = getRoadFactor(x, z);
@@ -617,9 +590,9 @@ export class EnvironmentManager {
     const rand = seededRandom(88421);
     const rocks = [];
 
-    for (let i = 0; i < 450 && rocks.length < 95; i += 1) {
-      const x = (rand() * 2 - 1) * 148;
-      const z = (rand() * 2 - 1) * 148;
+    for (let i = 0; i < 1100 && rocks.length < 170; i += 1) {
+      const x = (rand() * 2 - 1) * 265;
+      const z = (rand() * 2 - 1) * 265;
       const y = getTerrainHeight(x, z);
       const road = getRoadFactor(x, z);
 
@@ -685,9 +658,9 @@ export class EnvironmentManager {
   _buildInstancedGrass() {
     const rand = seededRandom(33901);
     const tufts = [];
-    for (let i = 0; i < 420 && tufts.length < 160; i += 1) {
-      const x = (rand() * 2 - 1) * 135;
-      const z = (rand() * 2 - 1) * 135;
+    for (let i = 0; i < 1000 && tufts.length < 320; i += 1) {
+      const x = (rand() * 2 - 1) * 250;
+      const z = (rand() * 2 - 1) * 250;
       const y = getTerrainHeight(x, z);
       const road = getRoadFactor(x, z);
       if (y < 1.2 || y > 17.5 || road > 0.18) continue;
@@ -763,7 +736,8 @@ export class EnvironmentManager {
     this._root.add(mesh);
   }
 
-  update(elapsedTime) {
+  update(elapsedTime, cameraPos = null) {
+    this._expandedWorld?.update(elapsedTime, cameraPos);
     if (this._grassMat?.userData?.shader?.uniforms?.uTime) {
       this._grassMat.userData.shader.uniforms.uTime.value = elapsedTime;
     }
@@ -790,6 +764,8 @@ export class EnvironmentManager {
   }
 
   dispose() {
+    this._expandedWorld?.dispose();
+    this._expandedWorld = null;
     this._waterSystem?.dispose();
     this._waterSystem = null;
     this._waterMesh = null;

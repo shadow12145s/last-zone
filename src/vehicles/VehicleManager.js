@@ -1,9 +1,7 @@
 import { VehicleController } from './VehicleController.js';
+import { EXPANDED_VEHICLE_SPAWNS } from '../world/MapPOIs.js';
 
-const VEHICLE_SPAWNS = [
-  { x: 12, z: 18, yaw: Math.PI * 0.5, variant: 'DESERT' },
-  { x: -16, z: 32, yaw: -Math.PI * 0.4, variant: 'MILITARY' },
-];
+const VEHICLE_SPAWNS = EXPANDED_VEHICLE_SPAWNS;
 
 /**
  * Manages match vehicles. Spawns ONLY inside active gameplay matches (never in Menu/Lobby).

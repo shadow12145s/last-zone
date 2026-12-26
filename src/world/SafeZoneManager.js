@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 
 const ZONE_PHASES = [
-  { waitTime: 18, shrinkTime: 24, targetRadius: 102, damagePerSec: 2 },
-  { waitTime: 14, shrinkTime: 22, targetRadius: 60, damagePerSec: 4 },
-  { waitTime: 12, shrinkTime: 18, targetRadius: 28, damagePerSec: 7 },
-  { waitTime: 10, shrinkTime: 16, targetRadius: 8, damagePerSec: 12 },
+  { waitTime: 22, shrinkTime: 28, targetRadius: 185, damagePerSec: 2 },
+  { waitTime: 18, shrinkTime: 24, targetRadius: 118, damagePerSec: 4 },
+  { waitTime: 14, shrinkTime: 22, targetRadius: 68, damagePerSec: 6 },
+  { waitTime: 12, shrinkTime: 18, targetRadius: 30, damagePerSec: 9 },
+  { waitTime: 10, shrinkTime: 15, targetRadius: 8, damagePerSec: 13 },
 ];
 
 /**
@@ -21,15 +22,15 @@ export class SafeZoneManager {
 
     this.currentX = 0;
     this.currentZ = 0;
-    this.currentRadius = 155;
+    this.currentRadius = 268;
 
     this.startX = 0;
     this.startZ = 0;
-    this.startRadius = 155;
+    this.startRadius = 268;
 
     this.targetX = 0;
     this.targetZ = 0;
-    this.targetRadius = 102;
+    this.targetRadius = 185;
     this.damagePerSec = 2;
 
     this._wallMesh = null;
@@ -43,7 +44,7 @@ export class SafeZoneManager {
     this.state = 'WAITING';
     this.currentX = 0;
     this.currentZ = 0;
-    this.currentRadius = 155;
+    this.currentRadius = 268;
     this._pulseElapsed = 0;
 
     this._planNextTarget();
@@ -123,9 +124,9 @@ export class SafeZoneManager {
     const angle = Math.random() * Math.PI * 2;
     const shift = Math.random() * maxShift;
 
-    // Keep final center safely on Veyron Island interior
-    this.targetX = Math.max(-75, Math.min(75, this.currentX + Math.cos(angle) * shift));
-    this.targetZ = Math.max(-75, Math.min(75, this.currentZ + Math.sin(angle) * shift));
+    // Keep final center safely on expanded 640x640 Veyron Island interior
+    this.targetX = Math.max(-165, Math.min(165, this.currentX + Math.cos(angle) * shift));
+    this.targetZ = Math.max(-165, Math.min(165, this.currentZ + Math.sin(angle) * shift));
     this.targetRadius = phase.targetRadius;
     this.damagePerSec = phase.damagePerSec;
 

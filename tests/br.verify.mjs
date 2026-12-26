@@ -56,7 +56,7 @@ async function run() {
 
   const safeZone = new SafeZoneManager(sceneManager);
   safeZone.init();
-  assert.equal(safeZone.currentRadius, 155);
+  assert.equal(safeZone.currentRadius, 268);
 
   const effects = new CombatEffectsManager(sceneManager);
   effects.init();
@@ -145,8 +145,8 @@ async function run() {
   for (let i = 0; i < 30; i += 1) {
     safeZone.update(1.0);
   }
-  assert.ok(safeZone.currentRadius < 155, `SafeZone should shrink, radius=${safeZone.currentRadius}`);
-  assert.equal(safeZone.isInsideZone(safeZone.currentX + 200, safeZone.currentZ), false);
+  assert.ok(safeZone.currentRadius < 268, `SafeZone should shrink, radius=${safeZone.currentRadius}`);
+  assert.equal(safeZone.isInsideZone(safeZone.currentX + 320, safeZone.currentZ), false);
 
   console.log('5. Testing Zombie Horde Wave, Zone Devices & Multi-Part Weapon Meshes...');
   for (const wId of ['AR', 'SMG', 'SHOTGUN', 'SNIPER', 'LMG', 'BURST', 'PISTOL']) {
@@ -202,7 +202,7 @@ async function run() {
 
   const vehicleManager = new VehicleManager(sceneManager, physicsManager);
   vehicleManager.spawnDefaults();
-  assert.equal(vehicleManager.vehicles.length, 2, 'Should spawn 2 tactical vehicles');
+  assert.equal(vehicleManager.vehicles.length, 6, 'Should spawn 6 tactical vehicles across expanded map');
   const veh = vehicleManager.vehicles[0];
   veh.occupiedBy = player;
   const startX = veh.position.x;

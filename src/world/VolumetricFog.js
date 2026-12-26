@@ -40,7 +40,7 @@ export class VolumetricFog {
     const mistColor = new THREE.Color(isDesert ? 0xebba8d : 0xd3e8f6);
     for (let i = 0; i < mistLayers; i += 1) {
       const y = waterLevel + 2.4 + i * 3.8;
-      const geo = new THREE.PlaneGeometry(460, 460, 1, 1);
+      const geo = new THREE.PlaneGeometry(680, 680, 1, 1);
       geo.rotateX(-Math.PI * 0.5);
 
       const baseOpacity = isDesert
@@ -99,7 +99,7 @@ export class VolumetricFog {
             // Fade smoothly near camera (no harsh plane clipping) & at outer rim
             float camDist = length(cameraPosition - vWorldPos);
             float nearFade = smoothstep(14.0, 56.0, camDist);
-            float edgeFade = 1.0 - smoothstep(125.0, 225.0, length(vWorldPos.xz));
+            float edgeFade = 1.0 - smoothstep(235.0, 335.0, length(vWorldPos.xz));
 
             float alpha = wisp * uOpacity * nearFade * edgeFade;
             if (alpha < 0.005) discard;
@@ -126,11 +126,11 @@ export class VolumetricFog {
       const anchors = [
         [-28, -22, 18, 95],
         [36, -18, 22, 105],
-        [-52, 24, 16, 85],
-        [24, 38, 20, 92],
-        [-8, -58, 24, 110],
-        [62, 14, 18, 88],
-        [-14, 6, 15, 78],
+        [-148, -12, 26, 118],
+        [152, -48, 24, 112],
+        [-10, -178, 28, 124],
+        [148, 108, 22, 108],
+        [14, 176, 22, 104],
       ];
 
       for (let i = 0; i < shaftCount; i += 1) {

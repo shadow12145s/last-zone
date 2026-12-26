@@ -6,7 +6,7 @@ import {
 } from './TerrainNoise.js';
 import { getMapTheme } from '../engine/SceneManager.js';
 
-const WATER_PLANE_SIZE = 1400;
+const WATER_PLANE_SIZE = 2000;
 
 /**
  * High-craft Planar Reflection Water System for LAST ZONE.
@@ -58,7 +58,7 @@ export class WaterSystem {
   }
 
   _buildDepthTexture() {
-    const res = 128;
+    const res = 256;
     const data = new Uint8Array(res * res * 4);
     const islandSize = ISLAND_CONFIG.size;
     const half = islandSize * 0.5;
