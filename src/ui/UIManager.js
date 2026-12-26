@@ -285,6 +285,9 @@ export class UIManager {
       settingVolume: document.getElementById('setting-volume'),
       settingMusicVol: document.getElementById('setting-music-volume'),
       settingSfxVol: document.getElementById('setting-sfx-volume'),
+      settingWeaponVol: document.getElementById('setting-weapon-volume'),
+      settingEnvVol: document.getElementById('setting-env-volume'),
+      settingUiVol: document.getElementById('setting-ui-volume'),
       settingMuted: document.getElementById('setting-muted'),
       settingAutoloot: document.getElementById('setting-autoloot'),
       settingTouchHud: document.getElementById('setting-touch-hud'),
@@ -308,6 +311,9 @@ export class UIManager {
       valSettingVolume: document.getElementById('val-setting-volume'),
       valSettingMusicVol: document.getElementById('val-setting-music-volume'),
       valSettingSfxVol: document.getElementById('val-setting-sfx-volume'),
+      valSettingWeaponVol: document.getElementById('val-setting-weapon-volume'),
+      valSettingEnvVol: document.getElementById('val-setting-env-volume'),
+      valSettingUiVol: document.getElementById('val-setting-ui-volume'),
       valSettingHudScale: document.getElementById('val-setting-hud-scale'),
       valSettingHudOpacity: document.getElementById('val-setting-hud-opacity'),
     };
@@ -563,6 +569,9 @@ export class UIManager {
       [this.elements.settingVolume, () => this._updateSettingReadouts()],
       [this.elements.settingMusicVol, () => this._updateSettingReadouts()],
       [this.elements.settingSfxVol, () => this._updateSettingReadouts()],
+      [this.elements.settingWeaponVol, () => this._updateSettingReadouts()],
+      [this.elements.settingEnvVol, () => this._updateSettingReadouts()],
+      [this.elements.settingUiVol, () => this._updateSettingReadouts()],
       [this.elements.settingHudScale, () => this._updateSettingReadouts()],
       [this.elements.settingHudOpacity, () => this._updateSettingReadouts()],
     ];
@@ -580,6 +589,9 @@ export class UIManager {
         masterVolume: Number(this.elements.settingVolume?.value ?? 0.75),
         musicVolume: Number(this.elements.settingMusicVol?.value ?? 0.55),
         sfxVolume: Number(this.elements.settingSfxVol?.value ?? 0.85),
+        weaponVolume: Number(this.elements.settingWeaponVol?.value ?? 0.9),
+        environmentVolume: Number(this.elements.settingEnvVol?.value ?? 0.65),
+        uiVolume: Number(this.elements.settingUiVol?.value ?? 0.8),
         muted: Boolean(this.elements.settingMuted?.checked),
         autoLoot: Boolean(this.elements.settingAutoloot?.checked),
         touchOverride: this.elements.settingTouchHud?.value || 'auto',
@@ -833,6 +845,9 @@ export class UIManager {
     if (this.elements.settingVolume) this.elements.settingVolume.value = String(settings.masterVolume);
     if (this.elements.settingMusicVol) this.elements.settingMusicVol.value = String(settings.musicVolume ?? 0.55);
     if (this.elements.settingSfxVol) this.elements.settingSfxVol.value = String(settings.sfxVolume ?? 0.85);
+    if (this.elements.settingWeaponVol) this.elements.settingWeaponVol.value = String(settings.weaponVolume ?? 0.9);
+    if (this.elements.settingEnvVol) this.elements.settingEnvVol.value = String(settings.environmentVolume ?? 0.65);
+    if (this.elements.settingUiVol) this.elements.settingUiVol.value = String(settings.uiVolume ?? 0.8);
     if (this.elements.settingMuted) this.elements.settingMuted.checked = Boolean(settings.muted);
     if (this.elements.settingAutoloot) this.elements.settingAutoloot.checked = Boolean(settings.autoLoot);
     if (this.elements.settingTouchHud) this.elements.settingTouchHud.value = settings.touchOverride || 'auto';
@@ -866,6 +881,15 @@ export class UIManager {
     }
     if (this.elements.valSettingSfxVol && this.elements.settingSfxVol) {
       this.elements.valSettingSfxVol.textContent = `${Math.round(Number(this.elements.settingSfxVol.value) * 100)}%`;
+    }
+    if (this.elements.valSettingWeaponVol && this.elements.settingWeaponVol) {
+      this.elements.valSettingWeaponVol.textContent = `${Math.round(Number(this.elements.settingWeaponVol.value) * 100)}%`;
+    }
+    if (this.elements.valSettingEnvVol && this.elements.settingEnvVol) {
+      this.elements.valSettingEnvVol.textContent = `${Math.round(Number(this.elements.settingEnvVol.value) * 100)}%`;
+    }
+    if (this.elements.valSettingUiVol && this.elements.settingUiVol) {
+      this.elements.valSettingUiVol.textContent = `${Math.round(Number(this.elements.settingUiVol.value) * 100)}%`;
     }
     if (this.elements.valSettingHudScale && this.elements.settingHudScale) {
       this.elements.valSettingHudScale.textContent = `${Math.round(Number(this.elements.settingHudScale.value) * 100)}%`;

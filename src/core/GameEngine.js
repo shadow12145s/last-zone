@@ -38,7 +38,8 @@ import { UIManager } from '../ui/UIManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { MultiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
-import { setActiveMap, getActiveMapId } from '../world/TerrainNoise.js';
+import { setActiveMap, getActiveMapId, getRoadFactor } from '../world/TerrainNoise.js';
+import { getMapPOIs } from '../world/MapPOIs.js';
 
 const OFFLINE_TOTAL_PLAYERS = 8;
 
@@ -62,7 +63,10 @@ export class GameEngine {
       this.quality.settings.masterVolume,
       this.quality.settings.muted,
       this.quality.settings.musicVolume,
-      this.quality.settings.sfxVolume
+      this.quality.settings.sfxVolume,
+      this.quality.settings.weaponVolume ?? 0.9,
+      this.quality.settings.environmentVolume ?? 0.65,
+      this.quality.settings.uiVolume ?? 0.8
     );
     this.netClient = new MultiplayerClient();
 
@@ -149,7 +153,11 @@ export class GameEngine {
       onPauseRequested: () => this.pause(),
       onEscapeModal: () => this.uiManager?.closeTopModal(),
       onWheelZoom: (deltaY) => this.cameraManager?.adjustTpsDistance(deltaY),
-      onSwitchSlot: (idx) => this.playerController?.switchSlot(idx),
+      onSwitchSlot: (idx) => {
+        if (this.playerController?.switchSlot(idx)) {
+          this.audioManager.playWeaponSwitch();
+        }
+      },
       onToggleSlot: () => this.playerController?.toggleSlot(),
       onUseMedkit: () => this.playerController?.startHeal('MEDKIT'),
       onUseShield: () => this.playerController?.startHeal('SHIELD'),
@@ -210,13 +218,18 @@ export class GameEngine {
         this._applySettings({ ...this.quality.settings, muted: nextMuted });
         this.uiManager.syncSettingsControls(this.quality.settings);
       },
-      onSwitchSlot: (idx) => this.playerController?.switchSlot(idx),
+      onSwitchSlot: (idx) => {
+        if (this.playerController?.switchSlot(idx)) {
+          this.audioManager.playWeaponSwitch();
+        }
+      },
       onUseMedkit: () => this.playerController?.startHeal('MEDKIT'),
       onUseShield: () => this.playerController?.startHeal('SHIELD'),
       onToggleBackpack: () => this._toggleBackpack(),
       onDropWeapon: (slotIdx) => this._dropWeapon(slotIdx),
       onSwapWeaponSlots: () => {
         if (this.playerController?.swapWeaponSlots()) {
+          this.audioManager.playWeaponSwitch();
           this.uiManager.inventoryController?.resetCache();
           this.uiManager.renderBackpack(this.playerController, this._nearbyPickups || []);
         }
@@ -302,9 +315,13 @@ export class GameEngine {
     this.lootManager = new LootManager(this.sceneManager);
     this.airdropManager = new AirdropManager(this.sceneManager, this.physicsManager, this.lootManager);
     this.airdropManager.onEvent = (ev) => {
-      if (ev.type === 'INCOMING') this.uiManager.addKillFeed('AIRDROP', `AIRCRAFT INCOMING (#${ev.dropNumber})`, 'SKY');
-      else if (ev.type === 'LANDED') this.uiManager.addKillFeed('AIRDROP', `SUPPLY CRATE LANDED`, 'LOOT');
-      else if (ev.type === 'OPENED') this.uiManager.addKillFeed('AIRDROP', `HIGH-TIER CRATE OPENED`, 'EPIC');
+      if (ev.type === 'INCOMING') {
+        this.audioManager.playAirdropAlert();
+        this.uiManager.addKillFeed('AIRDROP', `AIRCRAFT INCOMING (#${ev.dropNumber})`, 'SKY');
+      } else if (ev.type === 'LANDED') {
+        this.audioManager.playNotification();
+        this.uiManager.addKillFeed('AIRDROP', `SUPPLY CRATE LANDED`, 'LOOT');
+      } else if (ev.type === 'OPENED') this.uiManager.addKillFeed('AIRDROP', `HIGH-TIER CRATE OPENED`, 'EPIC');
       else if (ev.type === 'ALREADY_LOOTED') this.uiManager.addKillFeed('AIRDROP', `CRATE ALREADY LOOTED`, 'EMPTY');
     };
     this.safeZoneManager = new SafeZoneManager(this.sceneManager);
@@ -457,8 +474,12 @@ export class GameEngine {
           this._hitPoint.set(payload.end.x, payload.end.y, payload.end.z);
           this.effectsManager.spawnTracer(this._remoteMuzzle, this._hitPoint);
           if (this.playerController) {
-            const dist = remote.position.distanceTo(this.playerController.position);
-            this.audioManager.playWeaponFire(payload.weaponId, Math.max(0, 1 - dist / 90) * 0.7);
+            this.audioManager.playWeaponFire(payload.weaponId, 0.78, {
+              sourcePos: remote.position,
+              listenerPos: this.playerController.position,
+              listenerYaw: this.cameraManager.yaw,
+              maxDist: 105,
+            });
           }
         }
       },
@@ -546,6 +567,9 @@ export class GameEngine {
     this.audioManager.setVolume(updated.masterVolume);
     this.audioManager.setMusicVolume(updated.musicVolume ?? 0.55);
     this.audioManager.setSfxVolume(updated.sfxVolume ?? 0.85);
+    this.audioManager.setWeaponVolume(updated.weaponVolume ?? 0.9);
+    this.audioManager.setEnvironmentVolume(updated.environmentVolume ?? 0.65);
+    this.audioManager.setUiVolume(updated.uiVolume ?? 0.8);
     this.audioManager.setMuted(updated.muted);
     this.uiManager.applyHudCustomization(updated);
     this._probeOnlineAvailability();
@@ -735,6 +759,8 @@ export class GameEngine {
   }
 
   _disposeMatchWorld() {
+    this.audioManager?.stopVehicleEngine?.();
+    this.audioManager?.setIndoorAcoustics?.(false);
     this.lobbyStage?.dispose();
     this._disposeRemotePlayers();
     this.botManager?.dispose();
@@ -1117,6 +1143,7 @@ export class GameEngine {
     this.inputManager.updateMovementVector();
     const activeVehicle = this.playerController.inVehicle;
     if (activeVehicle && activeVehicle.alive) {
+      const prevVehHp = activeVehicle.health ?? 100;
       this.vehicleManager.fixedUpdate(fixedDt, this.inputManager, (x, z, r) => {
         const obs = this.environmentManager?._buildingObstructions;
         if (!obs) return false;
@@ -1127,6 +1154,15 @@ export class GameEngine {
         }
         return false;
       });
+      if ((activeVehicle.health ?? prevVehHp) < prevVehHp) {
+        this.audioManager.playVehicleCollision(Math.min(1, (prevVehHp - activeVehicle.health) / 20));
+      }
+      this.audioManager.updateVehicleEngine(
+        true,
+        activeVehicle.speedKmh ?? Math.abs(activeVehicle.speed || 0) * 3.6,
+        Boolean(this.inputManager.handbrake),
+        Math.abs(this.inputManager.moveY || 0) > 0.1
+      );
       this.playerController.teleport(
         activeVehicle.position.x,
         activeVehicle.position.y + 0.55,
@@ -1134,7 +1170,10 @@ export class GameEngine {
       );
       this.cameraManager.yaw += (activeVehicle.yaw - this.cameraManager.yaw) * Math.min(1, 2.2 * fixedDt);
     } else {
+      this.audioManager.updateVehicleEngine(false);
       const wasDeploying = this.playerController.isDeploying;
+      const wasGrounded = this.playerController.isGrounded;
+      const prevVelY = this.playerController.velocity.y;
       this.playerController.fixedUpdate(
         fixedDt,
         this.inputManager,
@@ -1151,12 +1190,47 @@ export class GameEngine {
         this.stateManager.transition(GameState.PLAYING);
       }
 
-      if (this.playerController.isGrounded && this.playerController.horizontalSpeed > 2.2) {
+      const px = this.playerController.position.x;
+      const py = this.playerController.position.y;
+      const pz = this.playerController.position.z;
+      const inBuilding = this.environmentManager?.buildingSystem?.isInsideAnyBuilding?.(this.playerController.position) || null;
+      const inWater = py < 0.1;
+      const surface = inWater
+        ? 'water'
+        : inBuilding
+          ? (inBuilding.kind === 'factory' || inBuilding.kind === 'military' || inBuilding.kind === 'harbor' ? 'metal' : 'concrete')
+          : getRoadFactor(px, pz) > 0.3
+            ? 'concrete'
+            : (getActiveMapId() === 'REDROCK_CANYON' ? 'dirt' : 'grass');
+
+      // Landing thud after airborne drop
+      if (!wasGrounded && this.playerController.isGrounded && prevVelY < -4.2) {
+        this.audioManager.playLanding(Math.abs(prevVelY), surface);
+      }
+
+      // Surface-aware, crouch-quieted footsteps
+      if (this.playerController.isGrounded && this.playerController.horizontalSpeed > 1.4) {
         this.audioManager.playFootstep(
           this.playerController.isSprinting,
-          this.playerController.position.y < 0.1
+          inWater,
+          surface,
+          this.playerController.isCrouching
         );
       }
+
+      // Biome & indoor/outdoor acoustic environment transitions
+      let envKind = 'open';
+      if (!inBuilding) {
+        const pois = getMapPOIs(getActiveMapId());
+        for (let i = 0; i < pois.length; i += 1) {
+          const poi = pois[i];
+          if (Math.hypot(px - poi.x, pz - poi.z) <= poi.r + 12) {
+            envKind = poi.kind || 'open';
+            break;
+          }
+        }
+      }
+      this.audioManager.updateEnvironmentAmbience(envKind, Boolean(inBuilding));
       this.vehicleManager?.fixedUpdate(fixedDt, { moveX: 0, moveY: 0, handbrake: true });
     }
 
@@ -1444,6 +1518,8 @@ export class GameEngine {
       this.playerController.inVehicle = null;
       this.playerController.teleport(exitPos.x, exitPos.y, exitPos.z);
       this.playerController.setFirstPerson(this.cameraManager.mode === 'FPS');
+      this.audioManager.stopVehicleEngine();
+      this.audioManager.playVehicleExit();
       this.uiManager.addKillFeed('VEHICLE', `EXITED ${v.name}`, 'E');
       return;
     }
@@ -1455,6 +1531,7 @@ export class GameEngine {
         this.playerController.inVehicle = nearbyVeh;
         this.playerController.isCrouching = false;
         this.playerController.setFirstPerson(this.cameraManager.mode === 'FPS');
+        this.audioManager.playVehicleEnter();
         this.uiManager.addKillFeed('VEHICLE', `DRIVING ${nearbyVeh.name}`, 'E/F EXIT');
         return;
       }
@@ -1752,9 +1829,12 @@ export class GameEngine {
     if (!bot.weapon || !target || !target.alive) return;
     const def = WeaponDefs[bot.weapon.id];
 
-    const dist = bot.position.distanceTo(this.playerController.position);
-    const audioFactor = Math.max(0, 1 - dist / 95);
-    this.audioManager.playWeaponFire(def.id, audioFactor * 0.65);
+    this.audioManager.playWeaponFire(def.id, 0.72, {
+      sourcePos: bot.position,
+      listenerPos: this.playerController.position,
+      listenerYaw: this.cameraManager.yaw,
+      maxDist: 105,
+    });
     this.uiManager.minimap.addGunfirePing(bot.position.x, bot.position.z);
 
     const originX = bot.position.x;

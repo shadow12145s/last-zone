@@ -1,30 +1,62 @@
 import { SOUNDTRACKS, midiToHz } from './SoundtrackDefs.js';
 
 /**
- * Multi-layer Web Audio API soundtrack & SFX engine for LAST ZONE V1.0.
+ * Multi-layer Web Audio API soundtrack, spatial SFX, vehicle engine & biome ambience engine (TASK 16).
  * Features:
- * - Separate Master, Music (with crossfade/duck bus), and SFX buses.
- * - Sample-accurate lookahead scheduler running 4 full instrumental tracks
- *   (MENU, LOBBY, GAMEPLAY, ZOMBIE) with chords, bass, arps, lead & drums.
- * - Optional external MP3/OGG override via manifest.json or local custom song upload.
- * - Visibility auto-suspend/resume and zero external CDN dependencies.
+ * - Dedicated Master, Music (with crossfade/duck bus), SFX, Weapon, Environment, and UI buses.
+ * - Indoor/outdoor dynamic lowpass acoustics filter.
+ * - Stereo spatial panning + distance attenuation with active-voice cap for mobile safety.
+ * - Continuous RPM-modulated vehicle engine loop, surface-aware footsteps, distant gunfire tails,
+ *   weapon switch/reload/empty/impact cues, and biome ambience transitions.
+ * - Sample-accurate lookahead scheduler running 4 procedural tracks + optional custom MP3/OGG.
  */
 export class AudioManager {
-  constructor(initialMaster = 0.75, initialMuted = false, initialMusic = 0.55, initialSfx = 0.85) {
+  constructor(
+    initialMaster = 0.75,
+    initialMuted = false,
+    initialMusic = 0.55,
+    initialSfx = 0.85,
+    initialWeapon = 0.9,
+    initialEnv = 0.65,
+    initialUi = 0.8
+  ) {
     this.volume = initialMaster;
     this.musicVolume = initialMusic;
     this.sfxVolume = initialSfx;
+    this.weaponVolume = initialWeapon;
+    this.environmentVolume = initialEnv;
+    this.uiVolume = initialUi;
     this.muted = Boolean(initialMuted);
 
     this._ctx = null;
     this._masterGain = null;
     this._musicGain = null;
     this._musicDuckGain = null;
+    this._sfxFilter = null;
     this._sfxGain = null;
+    this._weaponGain = null;
+    this._envGain = null;
+    this._uiGain = null;
     this._noiseBuffer = null;
+
     this._lastFootstepTime = 0;
+    this._activeVoices = 0;
+    this._maxConcurrentVoices = 24;
+    this._isIndoor = false;
+    this._envKind = 'open';
+    this._birdTimer = null;
+
+    // Continuous vehicle engine nodes (pooled, 1 active at a time)
+    this._engineOsc = null;
+    this._engineSub = null;
+    this._engineGain = null;
+    this._engineFilter = null;
+    this._engineActive = false;
 
     this._ambienceSource = null;
+    this._ambienceFilter = null;
+    this._ambienceGain = null;
+
     this._musicTimer = null;
     this._musicMode = 'NONE';
     this._musicStep = 0;
@@ -80,11 +112,47 @@ export class AudioManager {
     }
   }
 
+  setWeaponVolume(vol) {
+    this.weaponVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    if (this._weaponGain && this._ctx) {
+      this._weaponGain.gain.setTargetAtTime(this.weaponVolume, this._ctx.currentTime, 0.02);
+    }
+  }
+
+  setEnvironmentVolume(vol) {
+    this.environmentVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    if (this._envGain && this._ctx) {
+      this._envGain.gain.setTargetAtTime(this.environmentVolume, this._ctx.currentTime, 0.04);
+    }
+  }
+
+  setUiVolume(vol) {
+    this.uiVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    if (this._uiGain && this._ctx) {
+      this._uiGain.gain.setTargetAtTime(this.uiVolume, this._ctx.currentTime, 0.02);
+    }
+  }
+
   setMuted(muted) {
     this.muted = Boolean(muted);
     if (this._masterGain && this._ctx) {
       this._masterGain.gain.setTargetAtTime(this._effectiveMaster(), this._ctx.currentTime, 0.02);
     }
+  }
+
+  getVolumeState() {
+    return {
+      master: this.volume,
+      music: this.musicVolume,
+      sfx: this.sfxVolume,
+      weapon: this.weaponVolume,
+      environment: this.environmentVolume,
+      ui: this.uiVolume,
+      muted: this.muted,
+      indoor: this._isIndoor,
+      envKind: this._envKind,
+      engineActive: this._engineActive,
+    };
   }
 
   getTrackInfo() {
@@ -127,9 +195,27 @@ export class AudioManager {
       this._musicDuckGain.gain.value = 1;
       this._musicDuckGain.connect(this._musicGain);
 
+      this._sfxFilter = this._ctx.createBiquadFilter();
+      this._sfxFilter.type = 'lowpass';
+      this._sfxFilter.frequency.value = 18500;
+      this._sfxFilter.Q.value = 0.6;
+      this._sfxFilter.connect(this._masterGain);
+
       this._sfxGain = this._ctx.createGain();
       this._sfxGain.gain.value = this.sfxVolume;
-      this._sfxGain.connect(this._masterGain);
+      this._sfxGain.connect(this._sfxFilter);
+
+      this._weaponGain = this._ctx.createGain();
+      this._weaponGain.gain.value = this.weaponVolume;
+      this._weaponGain.connect(this._sfxGain);
+
+      this._envGain = this._ctx.createGain();
+      this._envGain.gain.value = this.environmentVolume;
+      this._envGain.connect(this._masterGain);
+
+      this._uiGain = this._ctx.createGain();
+      this._uiGain.gain.value = this.uiVolume;
+      this._uiGain.connect(this._masterGain);
 
       this._noiseBuffer = this._createNoiseBuffer(2.0);
       this.loadManifest('./assets/audio/manifest.json').catch(() => {});
@@ -210,6 +296,52 @@ export class AudioManager {
     g.setTargetAtTime(1, t + holdSec, 0.22);
   }
 
+  /**
+   * Smoothly adjusts acoustic warmth/muffling when stepping inside or outside buildings.
+   */
+  setIndoorAcoustics(isIndoor) {
+    const next = Boolean(isIndoor);
+    if (this._isIndoor === next) return;
+    this._isIndoor = next;
+    if (this._sfxFilter && this._ctx) {
+      const cutoff = next ? 1650 : 18500;
+      this._sfxFilter.frequency.setTargetAtTime(cutoff, this._ctx.currentTime, 0.14);
+    }
+    this._applyAmbienceTarget();
+  }
+
+  /**
+   * Computes 2D/3D stereo pan [-1..1] and inverse-distance gain [0..1] relative to camera yaw.
+   */
+  computeSpatialParams(sourcePos, listenerPos, listenerYaw = 0, maxDist = 95) {
+    if (!sourcePos || !listenerPos) return { gain: 1, pan: 0, distance: 0 };
+    const dx = sourcePos.x - listenerPos.x;
+    const dy = (sourcePos.y || 0) - (listenerPos.y || 0);
+    const dz = sourcePos.z - listenerPos.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist <= 0.05) return { gain: 1, pan: 0, distance: 0 };
+    const norm = Math.min(1, dist / Math.max(1, maxDist));
+    const gain = Number(Math.max(0, (1 - norm) * (1 - norm * 0.35)).toFixed(3));
+    // Listener right vector from yaw (matches Three.js camera facing -Z at yaw=0)
+    const rightX = Math.cos(listenerYaw);
+    const rightZ = -Math.sin(listenerYaw);
+    const horizLen = Math.max(0.05, Math.hypot(dx, dz));
+    const pan = Number(Math.max(-1, Math.min(1, (dx * rightX + dz * rightZ) / horizLen)).toFixed(3));
+    return { gain, pan, distance: dist };
+  }
+
+  _routeWithPan(node, destination, pan = 0) {
+    if (!this._ctx || !destination) return;
+    if (pan !== 0 && typeof this._ctx.createStereoPanner === 'function') {
+      const panner = this._ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      node.connect(panner);
+      panner.connect(destination);
+    } else {
+      node.connect(destination);
+    }
+  }
+
   _createNoiseBuffer(durationSec) {
     const sampleRate = this._ctx.sampleRate;
     const len = Math.floor(sampleRate * durationSec);
@@ -233,6 +365,15 @@ export class AudioManager {
         this.volume > 0.005 &&
         this.musicVolume > 0.005
     );
+  }
+
+  _reserveVoice(durationSec) {
+    if (this._activeVoices >= this._maxConcurrentVoices) return false;
+    this._activeVoices += 1;
+    setTimeout(() => {
+      this._activeVoices = Math.max(0, this._activeVoices - 1);
+    }, Math.max(40, Math.round((durationSec + 0.04) * 1000)));
+    return true;
   }
 
   setMusicTrack(mode) {
@@ -283,7 +424,6 @@ export class AudioManager {
   _ensureMusicPlaying() {
     if (!this._ctx || this._musicMode === 'NONE') return;
 
-    // Fade in smoothly whenever playback restarts
     const now = this._ctx.currentTime;
     if (this._musicDuckGain) {
       this._musicDuckGain.gain.cancelScheduledValues(now);
@@ -291,14 +431,12 @@ export class AudioManager {
       this._musicDuckGain.gain.linearRampToValueAtTime(1.0, now + 0.3);
     }
 
-    // Priority 1: User-uploaded custom song file
     if (this._customSongBuffer) {
       if (this._activeBufferSource) return;
       this._playLoopingBuffer(this._customSongBuffer);
       return;
     }
 
-    // Priority 2: External manifest MP3/OGG override for this mode
     const extBuf = this._externalBuffers.get(this._musicMode);
     if (extBuf) {
       if (this._activeBufferSource) return;
@@ -306,7 +444,6 @@ export class AudioManager {
       return;
     }
 
-    // Priority 3: Built-in multi-layer Web Audio synthwave song
     this._startMusicScheduler();
   }
 
@@ -325,7 +462,7 @@ export class AudioManager {
     const track = SOUNDTRACKS[this._musicMode];
     if (!track) return;
 
-    const stepSec = 60 / track.bpm / 4; // 16th-note resolution
+    const stepSec = 60 / track.bpm / 4;
     const scheduleAheadSec = 0.14;
     this._nextNoteTime = this._ctx.currentTime + 0.05;
 
@@ -334,7 +471,6 @@ export class AudioManager {
       const activeTrack = SOUNDTRACKS[this._musicMode];
       if (!activeTrack) return;
 
-      // Catch up cleanly if tab was stalled
       if (this._nextNoteTime < this._ctx.currentTime - 0.25) {
         this._nextNoteTime = this._ctx.currentTime + 0.04;
       }
@@ -357,7 +493,6 @@ export class AudioManager {
     const dest = this._musicDuckGain;
     if (!dest) return;
 
-    // 1. Sustained Pad Chords (every half-bar / 8 steps)
     const chord = track.chords[step];
     if (chord) {
       const dur = stepSec * 8.1;
@@ -367,17 +502,13 @@ export class AudioManager {
         const gain = this._ctx.createGain();
         osc.type = track.padWave;
         osc.frequency.setValueAtTime(midiToHz(chord[i]), t);
-        // Subtle chorus detune across chord voices
         osc.detune.setValueAtTime((i - 1.5) * 5.5, t);
-
         filter.type = 'lowpass';
         filter.frequency.setValueAtTime(track.padCutoff, t);
-
         gain.gain.setValueAtTime(0.001, t);
         gain.gain.linearRampToValueAtTime(track.padGain, t + 0.14);
         gain.gain.setValueAtTime(track.padGain * 0.85, t + dur - 0.16);
         gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
         osc.connect(filter);
         filter.connect(gain);
         gain.connect(dest);
@@ -386,7 +517,6 @@ export class AudioManager {
       }
     }
 
-    // 2. Driving Bassline
     const bassMidi = track.bass[step];
     if (bassMidi > 0) {
       const dur = stepSec * 1.45;
@@ -395,15 +525,12 @@ export class AudioManager {
       const gain = this._ctx.createGain();
       osc.type = track.bassWave;
       osc.frequency.setValueAtTime(midiToHz(bassMidi), t);
-
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(track.bassCutoff * 1.65, t);
       filter.frequency.exponentialRampToValueAtTime(Math.max(120, track.bassCutoff * 0.55), t + dur);
-
       gain.gain.setValueAtTime(0.001, t);
       gain.gain.linearRampToValueAtTime(track.bassGain, t + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(dest);
@@ -411,7 +538,6 @@ export class AudioManager {
       osc.stop(t + dur + 0.03);
     }
 
-    // 3. Arpeggio Shimmer
     const arpMidi = track.arp[step];
     if (arpMidi > 0) {
       const dur = stepSec * 0.88;
@@ -419,18 +545,15 @@ export class AudioManager {
       const gain = this._ctx.createGain();
       osc.type = track.arpWave;
       osc.frequency.setValueAtTime(midiToHz(arpMidi), t);
-
       gain.gain.setValueAtTime(0.001, t);
       gain.gain.linearRampToValueAtTime(track.arpGain, t + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
       osc.connect(gain);
       gain.connect(dest);
       osc.start(t);
       osc.stop(t + dur + 0.02);
     }
 
-    // 4. Melody Lead (drops in on odd/even bars for evolving song structure)
     const playLead = this._musicMode !== 'LOBBY' || this._barCount % 2 === 1;
     const leadMidi = playLead ? track.lead[step] : 0;
     if (leadMidi > 0) {
@@ -440,15 +563,12 @@ export class AudioManager {
       const gain = this._ctx.createGain();
       osc.type = track.leadWave;
       osc.frequency.setValueAtTime(midiToHz(leadMidi), t);
-
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(track.leadCutoff, t);
       filter.frequency.exponentialRampToValueAtTime(Math.max(400, track.leadCutoff * 0.45), t + dur);
-
       gain.gain.setValueAtTime(0.001, t);
       gain.gain.linearRampToValueAtTime(track.leadGain, t + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(dest);
@@ -456,17 +576,14 @@ export class AudioManager {
       osc.stop(t + dur + 0.03);
     }
 
-    // 5. Drum Groove (Kick, Snare/Clap, Hi-Hat)
     if (track.kick[step] === 'x') {
       const osc = this._ctx.createOscillator();
       const gain = this._ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(145, t);
       osc.frequency.exponentialRampToValueAtTime(42, t + 0.13);
-
       gain.gain.setValueAtTime(0.32, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-
       osc.connect(gain);
       gain.connect(dest);
       osc.start(t);
@@ -482,7 +599,6 @@ export class AudioManager {
       const gain = this._ctx.createGain();
       gain.gain.setValueAtTime(0.14, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-
       src.connect(filter);
       filter.connect(gain);
       gain.connect(dest);
@@ -497,10 +613,8 @@ export class AudioManager {
       filter.type = 'highpass';
       filter.frequency.setValueAtTime(6800, t);
       const gain = this._ctx.createGain();
-      const accent = step % 4 === 2 ? 0.055 : 0.03;
-      gain.gain.setValueAtTime(accent, t);
+      gain.gain.setValueAtTime(step % 4 === 2 ? 0.055 : 0.03, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
-
       src.connect(filter);
       filter.connect(gain);
       gain.connect(dest);
@@ -509,8 +623,9 @@ export class AudioManager {
     }
   }
 
-  _playNoise(duration, filterType, startFreq, endFreq, gainLevel, startDelay = 0) {
+  _playNoise(duration, filterType, startFreq, endFreq, gainLevel, startDelay = 0, dest = null, pan = 0) {
     if (!this._ready() || !this._noiseBuffer) return;
+    if (!this._reserveVoice(duration + startDelay)) return;
     const t = this._ctx.currentTime + startDelay;
     const src = this._ctx.createBufferSource();
     src.buffer = this._noiseBuffer;
@@ -526,13 +641,14 @@ export class AudioManager {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this._sfxGain);
+    this._routeWithPan(gain, dest || this._sfxGain, pan);
     src.start(t);
     src.stop(t + duration + 0.02);
   }
 
-  _playTone(type, startFreq, endFreq, duration, gainLevel, startDelay = 0) {
+  _playTone(type, startFreq, endFreq, duration, gainLevel, startDelay = 0, dest = null, pan = 0) {
     if (!this._ready()) return;
+    if (!this._reserveVoice(duration + startDelay)) return;
     const t = this._ctx.currentTime + startDelay;
     const osc = this._ctx.createOscillator();
     osc.type = type;
@@ -546,79 +662,122 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
 
     osc.connect(gain);
-    gain.connect(this._sfxGain);
+    this._routeWithPan(gain, dest || this._sfxGain, pan);
     osc.start(t);
     osc.stop(t + duration + 0.02);
   }
 
-  playWeaponFire(weaponId, distanceFactor = 1) {
-    if (!this._ready() || distanceFactor <= 0.04) return;
-    const v = Math.min(1, distanceFactor);
+  playWeaponFire(weaponId, distanceFactor = 1, spatial = null) {
+    if (!this._ready()) return;
+    let v = Math.min(1, distanceFactor);
+    let pan = 0;
+    if (spatial?.sourcePos && spatial?.listenerPos) {
+      const sp = this.computeSpatialParams(
+        spatial.sourcePos,
+        spatial.listenerPos,
+        spatial.listenerYaw ?? 0,
+        spatial.maxDist ?? 110
+      );
+      v *= sp.gain;
+      pan = sp.pan;
+    }
+    if (v <= 0.04) return;
+    const bus = this._weaponGain || this._sfxGain;
 
     switch (weaponId) {
       case 'SMG':
-        this._playNoise(0.075, 'bandpass', 2400, 520, 0.36 * v);
-        this._playTone('triangle', 260, 72, 0.06, 0.28 * v);
-        this._playTone('square', 980, 420, 0.025, 0.1 * v);
-        this._playNoise(0.18, 'lowpass', 900, 180, 0.11 * v, 0.04);
+        this._playNoise(0.075, 'bandpass', 2400, 520, 0.36 * v, 0, bus, pan);
+        this._playTone('triangle', 260, 72, 0.06, 0.28 * v, 0, bus, pan);
+        this._playTone('square', 980, 420, 0.025, 0.1 * v, 0, bus, pan);
+        this._playNoise(0.18, 'lowpass', 900, 180, 0.11 * v, 0.04, bus, pan);
         break;
       case 'SHOTGUN':
-        this._playNoise(0.28, 'lowpass', 3200, 160, 0.62 * v);
-        this._playTone('sawtooth', 155, 34, 0.22, 0.48 * v);
-        this._playTone('sine', 110, 32, 0.24, 0.42 * v);
-        this._playNoise(0.45, 'lowpass', 1100, 120, 0.2 * v, 0.08);
+        this._playNoise(0.28, 'lowpass', 3200, 160, 0.62 * v, 0, bus, pan);
+        this._playTone('sawtooth', 155, 34, 0.22, 0.48 * v, 0, bus, pan);
+        this._playTone('sine', 110, 32, 0.24, 0.42 * v, 0, bus, pan);
+        this._playNoise(0.45, 'lowpass', 1100, 120, 0.2 * v, 0.08, bus, pan);
         break;
       case 'SNIPER':
-        this._playNoise(0.32, 'highpass', 1900, 260, 0.58 * v);
-        this._playTone('sawtooth', 360, 44, 0.26, 0.46 * v);
-        this._playTone('sine', 140, 36, 0.22, 0.36 * v);
-        this._playNoise(0.62, 'bandpass', 1200, 180, 0.24 * v, 0.09);
+        this._playNoise(0.32, 'highpass', 1900, 260, 0.58 * v, 0, bus, pan);
+        this._playTone('sawtooth', 360, 44, 0.26, 0.46 * v, 0, bus, pan);
+        this._playTone('sine', 140, 36, 0.22, 0.36 * v, 0, bus, pan);
+        this._playNoise(0.62, 'bandpass', 1200, 180, 0.24 * v, 0.09, bus, pan);
         break;
       case 'LMG':
-        // Deep heavy squad-automatic thump + metallic bolt rattle
-        this._playNoise(0.16, 'lowpass', 2400, 240, 0.5 * v);
-        this._playTone('sawtooth', 165, 42, 0.14, 0.38 * v);
-        this._playTone('square', 640, 260, 0.032, 0.12 * v, 0.02);
-        this._playNoise(0.32, 'lowpass', 880, 130, 0.18 * v, 0.06);
+        this._playNoise(0.16, 'lowpass', 2400, 240, 0.5 * v, 0, bus, pan);
+        this._playTone('sawtooth', 165, 42, 0.14, 0.38 * v, 0, bus, pan);
+        this._playTone('square', 640, 260, 0.032, 0.12 * v, 0.02, bus, pan);
+        this._playNoise(0.32, 'lowpass', 880, 130, 0.18 * v, 0.06, bus, pan);
         break;
       case 'BURST':
-        // Crisp high-tech pulse crack + tight harmonic snap
-        this._playNoise(0.1, 'bandpass', 2900, 620, 0.42 * v);
-        this._playTone('triangle', 520, 120, 0.08, 0.3 * v);
-        this._playTone('sine', 1250, 480, 0.055, 0.16 * v);
+        this._playNoise(0.1, 'bandpass', 2900, 620, 0.42 * v, 0, bus, pan);
+        this._playTone('triangle', 520, 120, 0.08, 0.3 * v, 0, bus, pan);
+        this._playTone('sine', 1250, 480, 0.055, 0.16 * v, 0, bus, pan);
         break;
       case 'PISTOL':
-        // Sharp compact sidearm crack
-        this._playNoise(0.1, 'bandpass', 2500, 460, 0.44 * v);
-        this._playTone('triangle', 290, 68, 0.08, 0.34 * v);
-        this._playNoise(0.22, 'lowpass', 900, 190, 0.12 * v, 0.04);
+        this._playNoise(0.1, 'bandpass', 2500, 460, 0.44 * v, 0, bus, pan);
+        this._playTone('triangle', 290, 68, 0.08, 0.34 * v, 0, bus, pan);
+        this._playNoise(0.22, 'lowpass', 900, 190, 0.12 * v, 0.04, bus, pan);
         break;
       case 'AR':
       default:
-        this._playNoise(0.13, 'bandpass', 2100, 340, 0.46 * v);
-        this._playTone('sawtooth', 210, 56, 0.11, 0.34 * v);
-        this._playTone('square', 780, 310, 0.03, 0.11 * v, 0.02);
-        this._playNoise(0.28, 'lowpass', 950, 160, 0.16 * v, 0.05);
+        this._playNoise(0.13, 'bandpass', 2100, 340, 0.46 * v, 0, bus, pan);
+        this._playTone('sawtooth', 210, 56, 0.11, 0.34 * v, 0, bus, pan);
+        this._playTone('square', 780, 310, 0.03, 0.11 * v, 0.02, bus, pan);
+        this._playNoise(0.28, 'lowpass', 950, 160, 0.16 * v, 0.05, bus, pan);
         break;
+    }
+
+    // Distant low-end boom/echo tail for far-off firefights
+    if (v < 0.48) {
+      this._playNoise(0.36, 'lowpass', 620, 120, 0.22 * v, 0.07, bus, pan);
     }
   }
 
+  playBulletImpact(surface = 'concrete', distanceFactor = 1, spatial = null) {
+    if (!this._ready()) return;
+    let v = Math.min(1, distanceFactor);
+    let pan = 0;
+    if (spatial?.sourcePos && spatial?.listenerPos) {
+      const sp = this.computeSpatialParams(spatial.sourcePos, spatial.listenerPos, spatial.listenerYaw ?? 0, 55);
+      v *= sp.gain;
+      pan = sp.pan;
+    }
+    if (v <= 0.05) return;
+    const bus = this._weaponGain || this._sfxGain;
+    if (surface === 'metal') {
+      this._playTone('triangle', 1680, 620, 0.09, 0.18 * v, 0, bus, pan);
+      this._playNoise(0.05, 'highpass', 3000, 1200, 0.12 * v, 0, bus, pan);
+    } else if (surface === 'flesh') {
+      this._playNoise(0.055, 'lowpass', 920, 220, 0.18 * v, 0, bus, pan);
+    } else {
+      this._playNoise(0.065, 'bandpass', 1800, 420, 0.15 * v, 0, bus, pan);
+    }
+  }
+
+  playWeaponSwitch() {
+    const bus = this._weaponGain || this._sfxGain;
+    this._playTone('triangle', 320, 480, 0.055, 0.11, 0, bus);
+    this._playNoise(0.045, 'bandpass', 2200, 1100, 0.09, 0.04, bus);
+  }
+
   playReload() {
-    this._playTone('square', 420, 290, 0.05, 0.13, 0);
-    this._playTone('triangle', 220, 340, 0.07, 0.16, 0.22);
-    this._playNoise(0.06, 'bandpass', 1800, 900, 0.14, 0.44);
-    this._playTone('square', 680, 920, 0.06, 0.15, 0.46);
+    const bus = this._weaponGain || this._sfxGain;
+    this._playTone('square', 420, 290, 0.05, 0.13, 0, bus);
+    this._playTone('triangle', 220, 340, 0.07, 0.16, 0.22, bus);
+    this._playNoise(0.06, 'bandpass', 1800, 900, 0.14, 0.44, bus);
+    this._playTone('square', 680, 920, 0.06, 0.15, 0.46, bus);
   }
 
   playEmptyClick() {
-    this._playTone('square', 750, 420, 0.035, 0.12);
+    this._playTone('square', 750, 420, 0.035, 0.12, 0, this._weaponGain || this._sfxGain);
   }
 
   playHitmarker(isHeadshot = false) {
     if (isHeadshot) {
-      this._playTone('sine', 1480, 1960, 0.08, 0.26);
+      this._playTone('sine', 1480, 1960, 0.08, 0.26, 0, this._weaponGain || this._sfxGain);
     } else {
-      this._playTone('triangle', 920, 620, 0.045, 0.2);
+      this._playTone('triangle', 920, 620, 0.045, 0.2, 0, this._weaponGain || this._sfxGain);
     }
   }
 
@@ -643,17 +802,26 @@ export class AudioManager {
     this._playTone('sine', 660, 990, 0.22, 0.18, 0.12);
   }
 
-  playFootstep(isSprinting = false, inWater = false) {
+  playFootstep(isSprinting = false, inWater = false, surface = 'grass', isCrouching = false) {
     if (!this._ready()) return;
     const now = performance.now();
-    const interval = isSprinting ? 290 : 410;
+    const interval = isCrouching ? 520 : isSprinting ? 270 : 390;
     if (now - this._lastFootstepTime < interval) return;
     this._lastFootstepTime = now;
 
-    if (inWater) {
-      this._playNoise(0.11, 'bandpass', 950, 320, 0.14);
+    const vol = isCrouching ? 0.055 : isSprinting ? 0.14 : 0.09;
+    if (inWater || surface === 'water') {
+      this._playNoise(0.12, 'bandpass', 960, 310, Math.max(0.08, vol * 1.15));
+    } else if (surface === 'metal') {
+      this._playTone('triangle', 260, 120, 0.06, vol * 0.9);
+      this._playNoise(0.05, 'highpass', 1800, 900, vol * 0.7);
+    } else if (surface === 'concrete') {
+      this._playNoise(0.05, 'bandpass', 1250, 360, vol);
+    } else if (surface === 'dirt') {
+      this._playNoise(0.065, 'lowpass', 720, 180, vol);
     } else {
-      this._playNoise(0.055, 'lowpass', 420, 120, isSprinting ? 0.12 : 0.08);
+      // grass
+      this._playNoise(0.06, 'lowpass', 460, 130, vol * 0.95);
     }
   }
 
@@ -661,6 +829,89 @@ export class AudioManager {
     this._playTone('sine', 160, 290, 0.09, 0.12);
   }
 
+  playLanding(impactSpeed = 8, surface = 'grass') {
+    if (!this._ready()) return;
+    const v = Math.max(0.08, Math.min(0.28, impactSpeed * 0.02));
+    if (surface === 'water') {
+      this._playNoise(0.22, 'bandpass', 880, 220, v);
+    } else if (surface === 'metal') {
+      this._playTone('triangle', 180, 75, 0.12, v);
+    } else {
+      this._playNoise(0.1, 'lowpass', 520, 90, v);
+    }
+  }
+
+  // --- Vehicle Continuous Audio & Transitions ---
+  playVehicleEnter() {
+    this._playNoise(0.08, 'lowpass', 620, 180, 0.22);
+    this._playTone('sawtooth', 78, 128, 0.24, 0.14, 0.08);
+  }
+
+  playVehicleExit() {
+    this._playNoise(0.07, 'lowpass', 520, 140, 0.18);
+  }
+
+  playVehicleCollision(intensity = 0.6) {
+    const v = Math.max(0.08, Math.min(0.45, intensity * 0.4));
+    this._playNoise(0.24, 'lowpass', 1400, 110, v);
+    this._playTone('sawtooth', 120, 38, 0.18, v * 0.85);
+  }
+
+  updateVehicleEngine(active, speedKmh = 0, braking = false, throttle = false) {
+    if (!this._ctx || !this._sfxGain) return;
+    if (!active || this.muted || this.volume <= 0.005) {
+      if (this._engineActive) this.stopVehicleEngine();
+      return;
+    }
+
+    if (!this._engineActive) {
+      this._engineOsc = this._ctx.createOscillator();
+      this._engineSub = this._ctx.createOscillator();
+      this._engineFilter = this._ctx.createBiquadFilter();
+      this._engineGain = this._ctx.createGain();
+      this._engineOsc.type = 'sawtooth';
+      this._engineSub.type = 'triangle';
+      this._engineOsc.frequency.value = 52;
+      this._engineSub.frequency.value = 26;
+      this._engineFilter.type = 'lowpass';
+      this._engineFilter.frequency.value = 240;
+      this._engineGain.gain.value = 0.001;
+      this._engineOsc.connect(this._engineFilter);
+      this._engineSub.connect(this._engineFilter);
+      this._engineFilter.connect(this._engineGain);
+      this._engineGain.connect(this._sfxGain);
+      this._engineOsc.start();
+      this._engineSub.start();
+      this._engineActive = true;
+    }
+
+    const t = this._ctx.currentTime;
+    const speedNorm = Math.min(1, Math.max(0, speedKmh / 110));
+    const gearMod = (speedKmh % 26) / 26; // subtle gear shift cadence
+    const baseHz = 48 + speedNorm * 68 + gearMod * 18 + (throttle ? 10 : 0);
+    this._engineOsc.frequency.setTargetAtTime(baseHz, t, 0.08);
+    this._engineSub.frequency.setTargetAtTime(baseHz * 0.5, t, 0.08);
+    this._engineFilter.frequency.setTargetAtTime(braking ? 180 : 210 + speedNorm * 420, t, 0.08);
+    const targetGain = 0.055 + speedNorm * 0.055 + (throttle ? 0.025 : 0);
+    this._engineGain.gain.setTargetAtTime(targetGain, t, 0.08);
+  }
+
+  stopVehicleEngine() {
+    for (const node of [this._engineOsc, this._engineSub]) {
+      if (node) {
+        try { node.stop(); node.disconnect(); } catch {}
+      }
+    }
+    this._engineFilter?.disconnect?.();
+    this._engineGain?.disconnect?.();
+    this._engineOsc = null;
+    this._engineSub = null;
+    this._engineFilter = null;
+    this._engineGain = null;
+    this._engineActive = false;
+  }
+
+  // --- Zone, Devices, Zombies & Notifications ---
   playZoneWarning() {
     this._playTone('sawtooth', 340, 280, 0.18, 0.12, 0);
     this._playTone('sawtooth', 340, 280, 0.18, 0.12, 0.24);
@@ -676,11 +927,23 @@ export class AudioManager {
     this._playTone('triangle', 880, 1320, 0.2, 0.16, 0.12);
   }
 
-  playZombieGroan(distanceFactor = 1) {
-    if (!this._ready() || distanceFactor <= 0.05) return;
-    const v = Math.min(1, distanceFactor);
-    this._playTone('sawtooth', 115, 74, 0.34, 0.14 * v);
-    this._playNoise(0.28, 'bandpass', 480, 220, 0.11 * v);
+  playAirdropAlert() {
+    this._playTone('triangle', 392, 523.25, 0.18, 0.16, 0, this._uiGain || this._sfxGain);
+    this._playTone('triangle', 523.25, 659.25, 0.22, 0.18, 0.16, this._uiGain || this._sfxGain);
+  }
+
+  playZombieGroan(distanceFactor = 1, spatial = null) {
+    if (!this._ready()) return;
+    let v = Math.min(1, distanceFactor);
+    let pan = 0;
+    if (spatial?.sourcePos && spatial?.listenerPos) {
+      const sp = this.computeSpatialParams(spatial.sourcePos, spatial.listenerPos, spatial.listenerYaw ?? 0, 42);
+      v *= sp.gain;
+      pan = sp.pan;
+    }
+    if (v <= 0.05) return;
+    this._playTone('sawtooth', 115, 74, 0.34, 0.14 * v, 0, this._sfxGain, pan);
+    this._playNoise(0.28, 'bandpass', 480, 220, 0.11 * v, 0, this._sfxGain, pan);
   }
 
   playZombieAttack() {
@@ -689,28 +952,40 @@ export class AudioManager {
   }
 
   playCountdownBeep(finalGo = false) {
+    const bus = this._uiGain || this._sfxGain;
     if (finalGo) {
-      this._playTone('triangle', 880, 1320, 0.25, 0.26);
+      this._playTone('triangle', 880, 1320, 0.25, 0.24, 0, bus);
     } else {
-      this._playTone('triangle', 520, 520, 0.1, 0.18);
+      this._playTone('triangle', 520, 520, 0.1, 0.16, 0, bus);
     }
   }
 
+  // --- UI Sound Effects Bus ---
   playUiClick() {
-    this._playTone('triangle', 640, 420, 0.04, 0.12);
+    this._playTone('triangle', 640, 420, 0.04, 0.12, 0, this._uiGain || this._sfxGain);
   }
 
   playUiSelect() {
-    this._playTone('sine', 520, 760, 0.055, 0.11);
+    this._playTone('sine', 520, 760, 0.055, 0.11, 0, this._uiGain || this._sfxGain);
+  }
+
+  playInventoryAction() {
+    this._playTone('triangle', 460, 680, 0.048, 0.1, 0, this._uiGain || this._sfxGain);
+  }
+
+  playNotification() {
+    this._playTone('sine', 698.46, 987.77, 0.09, 0.13, 0, this._uiGain || this._sfxGain);
   }
 
   playMatchFound() {
-    this._playTone('triangle', 523.25, 659.25, 0.12, 0.18, 0);
-    this._playTone('triangle', 659.25, 880, 0.16, 0.2, 0.09);
+    const bus = this._uiGain || this._sfxGain;
+    this._playTone('triangle', 523.25, 659.25, 0.12, 0.18, 0, bus);
+    this._playTone('triangle', 659.25, 880, 0.16, 0.2, 0.09, bus);
   }
 
+  // --- Biome & Indoor Environment Ambience ---
   startAmbience() {
-    if (!this._ctx || !this._musicGain || !this._noiseBuffer || this._ambienceSource) return;
+    if (!this._ctx || !this._envGain || !this._noiseBuffer || this._ambienceSource) return;
     const src = this._ctx.createBufferSource();
     src.buffer = this._noiseBuffer;
     src.loop = true;
@@ -720,17 +995,61 @@ export class AudioManager {
     filter.frequency.value = 320;
 
     const gain = this._ctx.createGain();
-    gain.gain.value = 0.024;
+    gain.gain.value = 0.028;
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this._musicGain);
+    gain.connect(this._envGain);
     src.start();
 
     this._ambienceSource = src;
+    this._ambienceFilter = filter;
+    this._ambienceGain = gain;
+    this._applyAmbienceTarget();
+
+    if (!this._birdTimer && typeof setInterval === 'function') {
+      this._birdTimer = setInterval(() => {
+        if (!this._ready() || this._isIndoor || this._musicMode !== 'GAMEPLAY') return;
+        if (this._envKind !== 'open' && this._envKind !== 'village') return;
+        if (Math.random() < 0.35) {
+          this._playTone('sine', 2400 + Math.random() * 500, 3100, 0.08, 0.022, 0, this._envGain, Math.random() * 1.6 - 0.8);
+          this._playTone('sine', 2900, 2200, 0.06, 0.016, 0.11, this._envGain, Math.random() * 1.6 - 0.8);
+        }
+      }, 4200);
+    }
+  }
+
+  updateEnvironmentAmbience(envKind = 'open', isIndoor = false) {
+    this._envKind = envKind;
+    this.setIndoorAcoustics(isIndoor);
+    this._applyAmbienceTarget();
+  }
+
+  _applyAmbienceTarget() {
+    if (!this._ctx || !this._ambienceFilter || !this._ambienceGain) return;
+    const t = this._ctx.currentTime;
+    if (this._isIndoor) {
+      this._ambienceFilter.frequency.setTargetAtTime(190, t, 0.25);
+      this._ambienceGain.gain.setTargetAtTime(0.014, t, 0.25);
+      return;
+    }
+    if (this._envKind === 'factory' || this._envKind === 'military') {
+      this._ambienceFilter.frequency.setTargetAtTime(240, t, 0.25);
+      this._ambienceGain.gain.setTargetAtTime(0.042, t, 0.25);
+    } else if (this._envKind === 'city' || this._envKind === 'harbor') {
+      this._ambienceFilter.frequency.setTargetAtTime(420, t, 0.25);
+      this._ambienceGain.gain.setTargetAtTime(0.036, t, 0.25);
+    } else {
+      this._ambienceFilter.frequency.setTargetAtTime(340, t, 0.25);
+      this._ambienceGain.gain.setTargetAtTime(0.028, t, 0.25);
+    }
   }
 
   stopAmbience() {
+    if (this._birdTimer) {
+      clearInterval(this._birdTimer);
+      this._birdTimer = null;
+    }
     if (this._ambienceSource) {
       try {
         this._ambienceSource.stop();
@@ -740,14 +1059,16 @@ export class AudioManager {
       }
       this._ambienceSource = null;
     }
+    this._ambienceFilter = null;
+    this._ambienceGain = null;
   }
 
   playVictory() {
     this.duckMusic(0.2, 1.2);
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {
-      this._playTone('triangle', n, n, 0.3, 0.25, idx * 0.12);
-      this._playTone('sine', n * 0.5, n * 0.5, 0.42, 0.14, idx * 0.12);
+      this._playTone('triangle', n, n, 0.3, 0.25, idx * 0.12, this._uiGain || this._sfxGain);
+      this._playTone('sine', n * 0.5, n * 0.5, 0.42, 0.14, idx * 0.12, this._uiGain || this._sfxGain);
     });
   }
 
@@ -755,11 +1076,12 @@ export class AudioManager {
     this.duckMusic(0.2, 1.2);
     const notes = [329.63, 293.66, 261.63, 220.0];
     notes.forEach((n, idx) => {
-      this._playTone('sawtooth', n, n * 0.94, 0.34, 0.16, idx * 0.16);
+      this._playTone('sawtooth', n, n * 0.94, 0.34, 0.16, idx * 0.16, this._uiGain || this._sfxGain);
     });
   }
 
   dispose() {
+    this.stopVehicleEngine();
     this._stopAllMusicPlayback();
     this.stopAmbience();
     if (typeof document !== 'undefined') {
@@ -771,7 +1093,11 @@ export class AudioManager {
       this._masterGain = null;
       this._musicGain = null;
       this._musicDuckGain = null;
+      this._sfxFilter = null;
       this._sfxGain = null;
+      this._weaponGain = null;
+      this._envGain = null;
+      this._uiGain = null;
       this._noiseBuffer = null;
     }
   }
