@@ -664,7 +664,10 @@ export class GameEngine {
 
     // Bots ONLY spawn in OFFLINE_SOLO real match start (never in lobby, waiting area, training, zombie, or online)
     if (!this.isOnlineMatch && !isTraining && !isWaiting && this.activeMode === 'OFFLINE_SOLO') {
-      this.botManager.spawnBots(7);
+      const botCount = this.quality.settings?.botCount ?? 7;
+      const botDiff = this.quality.settings?.botDifficulty;
+      const mapId = this.quality.settings?.selectedMap || 'VEYRON_ISLAND';
+      this.botManager.spawnBots(botCount, { difficulty: botDiff, mapId });
     }
 
     // Spawn remote players in online match
@@ -1160,6 +1163,8 @@ export class GameEngine {
       this.botManager.fixedUpdate(fixedDt, {
         safeZone: this.safeZoneManager,
         lootManager: this.lootManager,
+        airdropManager: this.airdropManager,
+        mapId: this.quality.settings?.selectedMap || 'VEYRON_ISLAND',
         combatants: this._combatants,
         onFireWeapon: (bot, target) => this._handleBotFire(bot, target),
       });
@@ -1699,7 +1704,7 @@ export class GameEngine {
           const falloff = computeDistanceFalloff(hit.timeOfImpact, def.range || 160);
           const zoneMult = isHeadshot ? def.headshotMult : HIT_ZONE_MULT[hitZone] ?? 1.0;
           const dmg = Math.max(1, Math.round(def.damage * zoneMult * falloff));
-          const result = hitBot.takeDamage(dmg);
+          const result = hitBot.takeDamage(dmg, hitZone, player.position);
 
           player.shotsHit += 1;
           player.damageDealt += dmg;
@@ -1756,8 +1761,9 @@ export class GameEngine {
     const tz = target.position.z - originZ;
     const len = Math.max(0.1, Math.hypot(tx, ty, tz));
 
-    // Fair human spread vs player so bots aim torso/chest rather than laser-headshots
-    const aiSpread = vsHuman ? 0.145 : 0.095;
+    // Fair human spread scaled by active BotManager difficulty preset
+    const diffSpread = this.botManager?.getDifficultyProfile?.().spreadMult ?? 1.0;
+    const aiSpread = (vsHuman ? 0.145 : 0.095) * diffSpread;
     const dx = tx / len + (Math.random() - 0.5) * aiSpread;
     const dy = ty / len + (Math.random() - 0.5) * aiSpread * 0.7;
     const dz = tz / len + (Math.random() - 0.5) * aiSpread;
@@ -1802,7 +1808,8 @@ export class GameEngine {
       } else {
         const otherBot = this.botManager.getBotByColliderHandle(hit.collider.handle);
         if (otherBot && otherBot.alive) {
-          const res = otherBot.takeDamage(def.damage * 0.85);
+          const hitZone = resolveHitZone(this._botFireEnd.y - otherBot.position.y);
+          const res = otherBot.takeDamage(def.damage * 0.85, hitZone, bot.position);
           this.effectsManager.spawnImpact(this._botFireEnd, 0xef4444, 3);
           if (res.eliminated) {
             this._onOpponentEliminated(otherBot, bot.callsign, def.shortName, false, bot);
