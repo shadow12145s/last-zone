@@ -298,6 +298,18 @@ export class UIManager {
       settingNowPlaying: document.getElementById('setting-now-playing'),
       settingCustomSongInput: document.getElementById('setting-custom-song-input'),
       btnClearCustomSong: document.getElementById('btn-clear-custom-song'),
+      modesMapLabel: document.getElementById('modes-map-label'),
+      lobbyPillMap: document.getElementById('lobby-pill-map'),
+      mmMapLabel: document.getElementById('mm-map-label'),
+      mmRadarPin: document.getElementById('mm-radar-pin'),
+      valSettingMouseSens: document.getElementById('val-setting-mouse-sens'),
+      valSettingTouchSens: document.getElementById('val-setting-touch-sens'),
+      valSettingTpsDist: document.getElementById('val-setting-tps-distance'),
+      valSettingVolume: document.getElementById('val-setting-volume'),
+      valSettingMusicVol: document.getElementById('val-setting-music-volume'),
+      valSettingSfxVol: document.getElementById('val-setting-sfx-volume'),
+      valSettingHudScale: document.getElementById('val-setting-hud-scale'),
+      valSettingHudOpacity: document.getElementById('val-setting-hud-opacity'),
     };
 
     this.minimap = new MinimapRenderer(this.elements.minimapCanvas);
@@ -412,7 +424,7 @@ export class UIManager {
     });
 
     const selectMap = (mapId) => {
-      handlers.onUiClick?.();
+      (handlers.onUiSelect || handlers.onUiClick)?.();
       this.setSelectedMap(mapId);
       handlers.onMapChanged?.(mapId);
     };
@@ -429,7 +441,7 @@ export class UIManager {
 
     this.elements.modeCardsGrid?.querySelectorAll('.mode-card').forEach((card) => {
       card.addEventListener('click', () => {
-        handlers.onUiClick?.();
+        (handlers.onUiSelect || handlers.onUiClick)?.();
         let mode = card.getAttribute('data-mode') || 'SOLO';
         if (mode === 'SOLO') {
           mode = this._soloIsOnline ? 'ONLINE_SOLO' : 'OFFLINE_SOLO';
@@ -544,6 +556,20 @@ export class UIManager {
       handlers.onClearCustomSong?.();
     });
 
+    const sliderBindings = [
+      [this.elements.settingMouseSens, () => this._updateSettingReadouts()],
+      [this.elements.settingTouchSens, () => this._updateSettingReadouts()],
+      [this.elements.settingTpsDist, () => this._updateSettingReadouts()],
+      [this.elements.settingVolume, () => this._updateSettingReadouts()],
+      [this.elements.settingMusicVol, () => this._updateSettingReadouts()],
+      [this.elements.settingSfxVol, () => this._updateSettingReadouts()],
+      [this.elements.settingHudScale, () => this._updateSettingReadouts()],
+      [this.elements.settingHudOpacity, () => this._updateSettingReadouts()],
+    ];
+    for (const [el, fn] of sliderBindings) {
+      el?.addEventListener('input', fn);
+    }
+
     this.elements.btnSettingsClose?.addEventListener('click', () => {
       handlers.onUiClick?.();
       const updated = {
@@ -588,6 +614,18 @@ export class UIManager {
     this.elements.btnMapRedrock?.classList.toggle('active', def.id === 'REDROCK_CANYON');
     if (this.elements.menuMapName) {
       this.elements.menuMapName.textContent = def.name;
+    }
+    if (this.elements.modesMapLabel) {
+      this.elements.modesMapLabel.textContent = def.name;
+    }
+    if (this.elements.lobbyPillMap) {
+      this.elements.lobbyPillMap.textContent = def.name;
+    }
+    if (this.elements.mmMapLabel) {
+      this.elements.mmMapLabel.textContent = def.name;
+    }
+    if (this.elements.mmRadarPin) {
+      this.elements.mmRadarPin.textContent = `${def.name} // DROP ZONE`;
     }
     this._bakeMatchmakingRadarMap();
   }
@@ -806,7 +844,35 @@ export class UIManager {
     if (this.elements.settingCrosshairStyle) this.elements.settingCrosshairStyle.value = settings.crosshairStyle || 'TACTICAL';
     if (this.elements.settingCrosshairColor) this.elements.settingCrosshairColor.value = settings.crosshairColor || '#ffffff';
     if (this.elements.settingServerUrl) this.elements.settingServerUrl.value = settings.serverUrl || '';
+    this._updateSettingReadouts();
     this.syncMuteButton(Boolean(settings.muted));
+  }
+
+  _updateSettingReadouts() {
+    if (this.elements.valSettingMouseSens && this.elements.settingMouseSens) {
+      this.elements.valSettingMouseSens.textContent = (Number(this.elements.settingMouseSens.value) * 1000).toFixed(1);
+    }
+    if (this.elements.valSettingTouchSens && this.elements.settingTouchSens) {
+      this.elements.valSettingTouchSens.textContent = (Number(this.elements.settingTouchSens.value) * 1000).toFixed(1);
+    }
+    if (this.elements.valSettingTpsDist && this.elements.settingTpsDist) {
+      this.elements.valSettingTpsDist.textContent = `${Number(this.elements.settingTpsDist.value).toFixed(1)}m`;
+    }
+    if (this.elements.valSettingVolume && this.elements.settingVolume) {
+      this.elements.valSettingVolume.textContent = `${Math.round(Number(this.elements.settingVolume.value) * 100)}%`;
+    }
+    if (this.elements.valSettingMusicVol && this.elements.settingMusicVol) {
+      this.elements.valSettingMusicVol.textContent = `${Math.round(Number(this.elements.settingMusicVol.value) * 100)}%`;
+    }
+    if (this.elements.valSettingSfxVol && this.elements.settingSfxVol) {
+      this.elements.valSettingSfxVol.textContent = `${Math.round(Number(this.elements.settingSfxVol.value) * 100)}%`;
+    }
+    if (this.elements.valSettingHudScale && this.elements.settingHudScale) {
+      this.elements.valSettingHudScale.textContent = `${Math.round(Number(this.elements.settingHudScale.value) * 100)}%`;
+    }
+    if (this.elements.valSettingHudOpacity && this.elements.settingHudOpacity) {
+      this.elements.valSettingHudOpacity.textContent = `${Math.round(Number(this.elements.settingHudOpacity.value) * 100)}%`;
+    }
   }
 
   applyHudCustomization(settings = {}) {
@@ -892,7 +958,9 @@ export class UIManager {
     const occupied = slots.filter(Boolean).length;
 
     if (this.elements.lobbyModeTag) {
-      this.elements.lobbyModeTag.textContent = `${room?.mode || this.selectedMode} // ${room?.map || 'VEYRON_ISLAND'}`;
+      const mapDef = MAP_DEFS[room?.map] || MAP_DEFS[this.selectedMap] || MAP_DEFS.VEYRON_ISLAND;
+      this.elements.lobbyModeTag.textContent = `${room?.mode || this.selectedMode} // ${mapDef.name}`;
+      if (this.elements.lobbyPillMap) this.elements.lobbyPillMap.textContent = mapDef.name;
     }
     if (this.elements.lobbyTitle) {
       this.elements.lobbyTitle.textContent = isOnline

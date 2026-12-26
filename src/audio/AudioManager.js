@@ -700,6 +700,15 @@ export class AudioManager {
     this._playTone('triangle', 640, 420, 0.04, 0.12);
   }
 
+  playUiSelect() {
+    this._playTone('sine', 520, 760, 0.055, 0.11);
+  }
+
+  playMatchFound() {
+    this._playTone('triangle', 523.25, 659.25, 0.12, 0.18, 0);
+    this._playTone('triangle', 659.25, 880, 0.16, 0.2, 0.09);
+  }
+
   startAmbience() {
     if (!this._ctx || !this._musicGain || !this._noiseBuffer || this._ambienceSource) return;
     const src = this._ctx.createBufferSource();

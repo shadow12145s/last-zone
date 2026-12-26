@@ -3171,3 +3171,333 @@ select:focus-visible {
   .touch-btn-sm { min-width: 44px; min-height: 44px; width: var(--hud-btn-sm); height: var(--hud-btn-sm); }
   .touch-btn-xs { min-width: 44px; min-height: 44px; width: var(--hud-btn-xs); height: var(--hud-btn-xs); }
 }
+
+/* ============================================================================
+ * TASK 17: PREMIUM TACTICAL UI & UX OVERHAUL
+ * Cohesive military-dark design system, GPU-lightweight transitions,
+ * styled sliders/checkboxes, 2-column grouped Settings, Results glow,
+ * and mobile/landscape polish — preserving all existing DOM IDs & touch rules.
+ * ============================================================================ */
+
+:root {
+  --panel-bg: rgba(9, 14, 22, 0.91);
+  --panel-elevated: rgba(15, 23, 36, 0.94);
+  --panel-border: rgba(148, 163, 184, 0.22);
+  --panel-border-hi: rgba(245, 158, 11, 0.45);
+  --accent-glow: rgba(245, 158, 11, 0.28);
+  --ease-tactical: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-modal: 0 28px 72px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+@keyframes lzOverlayFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes lzPanelRiseIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes lzProgressShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes lzVictoryGlow {
+  0%, 100% { text-shadow: 0 0 18px rgba(251, 191, 36, 0.45), 0 4px 18px rgba(0, 0, 0, 0.6); }
+  50% { text-shadow: 0 0 32px rgba(251, 191, 36, 0.78), 0 4px 18px rgba(0, 0, 0, 0.6); }
+}
+
+.overlay-screen.active {
+  animation: lzOverlayFadeIn 0.2s var(--ease-tactical) both;
+}
+
+.overlay-screen.active > .panel,
+.overlay-screen.active > .br-modes-frame,
+.overlay-screen.active > .lz-loading-card {
+  animation: lzPanelRiseIn 0.24s var(--ease-tactical) both;
+}
+
+.panel {
+  background: linear-gradient(165deg, rgba(16, 24, 38, 0.95) 0%, rgba(9, 13, 21, 0.96) 100%);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--shadow-modal);
+  position: relative;
+}
+
+.panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.btn {
+  position: relative;
+  transition: transform 0.12s var(--ease-tactical), background-color 0.16s ease, box-shadow 0.18s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  box-shadow: 0 6px 20px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  box-shadow: 0 8px 26px rgba(245, 158, 11, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+/* Loading screen shimmer & crisp tactical grid backdrop */
+.lz-loading-backdrop {
+  background-image:
+    radial-gradient(circle at 25% 25%, rgba(245, 158, 11, 0.11), transparent 45%),
+    radial-gradient(circle at 75% 75%, rgba(56, 189, 248, 0.09), transparent 45%),
+    linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+  background-size: auto, auto, 36px 36px, 36px 36px;
+}
+
+.progress-fill {
+  background: linear-gradient(90deg, #f59e0b, #fde68a, #f59e0b);
+  background-size: 200% 100%;
+  animation: lzProgressShimmer 2.2s linear infinite;
+}
+
+/* Main Menu polish */
+.ns-top-btn,
+.ns-nav-item,
+.ns-map-card,
+.ns-crate-card,
+.ns-survive-btn {
+  transition: transform 0.14s var(--ease-tactical), border-color 0.18s ease, box-shadow 0.18s ease, filter 0.16s ease;
+}
+
+.ns-top-btn:hover,
+.ns-nav-item:hover,
+.ns-map-card:hover,
+.ns-crate-card:hover {
+  border-color: var(--panel-border-hi);
+  transform: translateY(-1px);
+}
+
+.ns-survive-btn:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 10px 30px rgba(16, 185, 129, 0.42);
+  transform: translateY(-1px);
+}
+
+.ns-survive-btn:active {
+  transform: scale(0.97);
+}
+
+/* Mode selection poster polish */
+.br-poster-card {
+  transition: transform 0.18s var(--ease-tactical), border-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.br-poster-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.br-poster-card.active {
+  box-shadow: 0 0 0 2px #ef4444, 0 14px 32px rgba(239, 68, 68, 0.34);
+}
+
+/* Upgraded Settings Panel: 2-column responsive layout + section headers + live numeric badges */
+#screen-settings .panel-menu {
+  max-width: 720px;
+  text-align: left;
+}
+
+#screen-settings .settings-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.settings-section-label {
+  grid-column: 1 / -1;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: var(--accent);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.24);
+  padding: 8px 0 4px;
+  margin-top: 4px;
+}
+
+.settings-section-label:first-child {
+  margin-top: 0;
+  padding-top: 2px;
+}
+
+.setting-span-full {
+  grid-column: 1 / -1;
+}
+
+#screen-settings .setting-row {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 8px 10px;
+  gap: 10px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+#screen-settings .setting-row:hover {
+  border-color: rgba(245, 158, 11, 0.32);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.setting-range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 118px;
+}
+
+.setting-val {
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--accent-hover);
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
+}
+
+/* Styled tactical sliders & checkboxes */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #0b1017;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+  transition: transform 0.12s ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #0b1017;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+}
+
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #f59e0b;
+  cursor: pointer;
+}
+
+/* Results screen Victory / Defeat visual drama */
+#screen-results .brand-title.victory {
+  color: #fde68a;
+  animation: lzVictoryGlow 2.4s ease-in-out infinite;
+}
+
+#screen-results .brand-title.eliminated {
+  color: #f87171;
+  text-shadow: 0 0 22px rgba(239, 68, 68, 0.48);
+}
+
+#screen-results .result-stat {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+#screen-results .stat-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pause screen buttons balanced spacing */
+#screen-pause .panel-compact {
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+/* Responsive Settings collapse on narrow portrait phones */
+@media (max-width: 640px) {
+  #screen-settings .settings-list {
+    grid-template-columns: 1fr;
+    max-height: 60vh;
+  }
+  .setting-range-wrap {
+    min-width: 108px;
+  }
+  #screen-settings .panel-menu {
+    padding: 16px 14px;
+  }
+}
+
+/* Landscape mobile Settings breathing room */
+@media (max-height: 520px) {
+  #screen-settings .settings-list {
+    max-height: 56vh;
+  }
+  #screen-settings .menu-actions {
+    flex-direction: row;
+    margin-top: 10px !important;
+  }
+  #screen-settings .menu-actions .btn {
+    flex: 1;
+  }
+}
+
+/* Accessibility: honor reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .overlay-screen.active,
+  .overlay-screen.active > .panel,
+  .overlay-screen.active > .br-modes-frame,
+  .overlay-screen.active > .lz-loading-card,
+  .progress-fill,
+  #screen-results .brand-title.victory {
+    animation: none !important;
+  }
+  .btn,
+  .br-poster-card,
+  .ns-top-btn,
+  .ns-nav-item,
+  .ns-map-card,
+  .ns-crate-card,
+  .ns-survive-btn {
+    transition: none !important;
+  }
+}

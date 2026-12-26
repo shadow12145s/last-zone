@@ -168,6 +168,11 @@ export class GameEngine {
         this._syncMusicForState(this.stateManager.state);
         this.audioManager.playUiClick();
       },
+      onUiSelect: () => {
+        this.audioManager.unlock();
+        this._syncMusicForState(this.stateManager.state);
+        this.audioManager.playUiSelect();
+      },
       onOpenPlayMenu: () => this.launchMode(this.uiManager.selectedMode),
       onOpenModeSelection: () => this._openModeScreen(GameState.MODE_SELECTION),
       onBackToMenu: () => this.returnToMainMenu(),
@@ -973,6 +978,7 @@ export class GameEngine {
     } else if (phase === 'COUNTDOWN') {
       this._phaseCountdown = payload.countdownSec || 3;
       this._lastCountdownSec = 4;
+      this.audioManager.playMatchFound();
       if (this.stateManager.canTransition(GameState.COUNTDOWN)) {
         this.stateManager.transition(GameState.COUNTDOWN);
       }

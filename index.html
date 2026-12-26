@@ -271,7 +271,7 @@
 
           <div class="br-modes-footer">
             <p class="br-footer-caption">
-              Select one of the modes above to configure deployment on <strong>VEYRON ISLAND</strong>.
+              Select one of the modes above to configure deployment on <strong id="modes-map-label">VEYRON ISLAND</strong>.
             </p>
             <button id="btn-modes-launch" class="btn br-btn-red" type="button">DEPLOY SELECTED MODE</button>
           </div>
@@ -362,7 +362,7 @@
 
           <div class="ros-yellow-pills">
             <span id="lobby-pill-mode" class="ros-yellow-pill">SOLO</span>
-            <span class="ros-yellow-pill">Veyron Island</span>
+            <span id="lobby-pill-map" class="ros-yellow-pill">VEYRON ISLAND</span>
             <span id="lobby-pill-net" class="ros-yellow-pill">OFFLINE</span>
           </div>
 
@@ -387,7 +387,7 @@
             </div>
             <div class="eft-meta-chip eft-chip-amber">
               <span>LOCATION</span>
-              <strong>VEYRON ISLAND</strong>
+              <strong id="mm-map-label">VEYRON ISLAND</strong>
             </div>
             <div class="eft-meta-chip">
               <span>PLAYERS</span>
@@ -411,7 +411,7 @@
           <canvas id="mm-map-canvas" width="320" height="320"></canvas>
           <div class="eft-radar-grid"></div>
           <div class="eft-radar-scanline"></div>
-          <div class="eft-radar-pin">VEYRON ISLAND // DROP ZONE</div>
+          <div class="eft-radar-pin" id="mm-radar-pin">VEYRON ISLAND // DROP ZONE</div>
         </div>
 
         <!-- Bottom-Right Live Tasks / Objectives -->
@@ -456,6 +456,7 @@
           <div class="brand-tag">CONFIGURATION</div>
           <h2 class="section-title">SETTINGS</h2>
           <div class="settings-list">
+            <div class="settings-section-label">GRAPHICS &amp; DISPLAY</div>
             <label class="setting-row">
               <span>Graphics Quality</span>
               <select id="setting-quality" class="setting-select">
@@ -465,28 +466,69 @@
               </select>
             </label>
             <label class="setting-row">
+              <span>Touch Controls HUD</span>
+              <select id="setting-touch-hud" class="setting-select">
+                <option value="auto">AUTO</option>
+                <option value="on">ALWAYS ON</option>
+                <option value="off">OFF</option>
+              </select>
+            </label>
+            <div class="settings-section-label">CONTROLS &amp; CAMERA</div>
+            <label class="setting-row">
               <span>Mouse Sensitivity</span>
-              <input id="setting-mouse-sens" type="range" min="0.0008" max="0.005" step="0.0002" />
+              <span class="setting-range-wrap">
+                <input id="setting-mouse-sens" type="range" min="0.0008" max="0.005" step="0.0002" />
+                <span id="val-setting-mouse-sens" class="setting-val">2.2</span>
+              </span>
             </label>
             <label class="setting-row">
               <span>Touch Sensitivity</span>
-              <input id="setting-touch-sens" type="range" min="0.0015" max="0.008" step="0.0003" />
+              <span class="setting-range-wrap">
+                <input id="setting-touch-sens" type="range" min="0.0015" max="0.008" step="0.0003" />
+                <span id="val-setting-touch-sens" class="setting-val">4.2</span>
+              </span>
             </label>
             <label class="setting-row">
               <span>TPS Camera Distance</span>
-              <input id="setting-tps-distance" type="range" min="2.6" max="6.8" step="0.2" />
+              <span class="setting-range-wrap">
+                <input id="setting-tps-distance" type="range" min="2.6" max="6.8" step="0.2" />
+                <span id="val-setting-tps-distance" class="setting-val">4.2m</span>
+              </span>
             </label>
             <label class="setting-row">
+              <span>Aim Assist</span>
+              <select id="setting-aim-assist" class="setting-select">
+                <option value="OFF">OFF</option>
+                <option value="LOW">LOW</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="HIGH">HIGH</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Auto-Loot Pickups</span>
+              <input id="setting-autoloot" type="checkbox" checked />
+            </label>
+            <div class="settings-section-label">AUDIO &amp; MUSIC</div>
+            <label class="setting-row">
               <span>Master Volume</span>
-              <input id="setting-volume" type="range" min="0" max="1" step="0.05" />
+              <span class="setting-range-wrap">
+                <input id="setting-volume" type="range" min="0" max="1" step="0.05" />
+                <span id="val-setting-volume" class="setting-val">75%</span>
+              </span>
             </label>
             <label class="setting-row">
               <span>Music Volume</span>
-              <input id="setting-music-volume" type="range" min="0" max="1" step="0.05" />
+              <span class="setting-range-wrap">
+                <input id="setting-music-volume" type="range" min="0" max="1" step="0.05" />
+                <span id="val-setting-music-volume" class="setting-val">55%</span>
+              </span>
             </label>
             <label class="setting-row">
               <span>SFX Volume</span>
-              <input id="setting-sfx-volume" type="range" min="0" max="1" step="0.05" />
+              <span class="setting-range-wrap">
+                <input id="setting-sfx-volume" type="range" min="0" max="1" step="0.05" />
+                <span id="val-setting-sfx-volume" class="setting-val">85%</span>
+              </span>
             </label>
             <label class="setting-row">
               <span>Mute All Audio</span>
@@ -506,27 +548,7 @@
                 <button id="btn-clear-custom-song" class="btn btn-ghost btn-sm" type="button">DEFAULT</button>
               </div>
             </div>
-            <label class="setting-row">
-              <span>Auto-Loot Pickups</span>
-              <input id="setting-autoloot" type="checkbox" checked />
-            </label>
-            <label class="setting-row">
-              <span>Touch Controls HUD</span>
-              <select id="setting-touch-hud" class="setting-select">
-                <option value="auto">AUTO</option>
-                <option value="on">ALWAYS ON</option>
-                <option value="off">OFF</option>
-              </select>
-            </label>
-            <label class="setting-row">
-              <span>Aim Assist</span>
-              <select id="setting-aim-assist" class="setting-select">
-                <option value="OFF">OFF</option>
-                <option value="LOW">LOW</option>
-                <option value="MEDIUM">MEDIUM</option>
-                <option value="HIGH">HIGH</option>
-              </select>
-            </label>
+            <div class="settings-section-label">HUD &amp; CROSSHAIR</div>
             <label class="setting-row">
               <span>HUD Layout</span>
               <select id="setting-hud-layout" class="setting-select">
@@ -536,11 +558,17 @@
             </label>
             <label class="setting-row">
               <span>HUD Scale</span>
-              <input id="setting-hud-scale" type="range" min="0.75" max="1.25" step="0.05" />
+              <span class="setting-range-wrap">
+                <input id="setting-hud-scale" type="range" min="0.75" max="1.25" step="0.05" />
+                <span id="val-setting-hud-scale" class="setting-val">100%</span>
+              </span>
             </label>
             <label class="setting-row">
               <span>HUD Opacity</span>
-              <input id="setting-hud-opacity" type="range" min="0.4" max="1" step="0.05" />
+              <span class="setting-range-wrap">
+                <input id="setting-hud-opacity" type="range" min="0.4" max="1" step="0.05" />
+                <span id="val-setting-hud-opacity" class="setting-val">100%</span>
+              </span>
             </label>
             <label class="setting-row">
               <span>Crosshair Style</span>
@@ -559,7 +587,8 @@
                 <option value="#f59e0b">AMBER</option>
               </select>
             </label>
-            <label class="setting-row">
+            <div class="settings-section-label">NETWORK</div>
+            <label class="setting-row setting-span-full">
               <span>Multiplayer Server URL</span>
               <input
                 id="setting-server-url"
