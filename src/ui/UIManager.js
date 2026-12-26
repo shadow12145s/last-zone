@@ -273,6 +273,11 @@ export class UIManager {
       btnQuitMenu: document.getElementById('btn-quit-menu'),
       btnPlayAgain: document.getElementById('btn-play-again'),
       btnResultsMenu: document.getElementById('btn-results-menu'),
+      btnResultsSpectate: document.getElementById('btn-results-spectate'),
+      spectatorBar: document.getElementById('spectator-bar'),
+      spectatorName: document.getElementById('spectator-name'),
+      btnSpectateNext: document.getElementById('btn-spectate-next'),
+      btnSpectateExit: document.getElementById('btn-spectate-exit'),
       btnHudMute: document.getElementById('btn-hud-mute'),
       btnHudFullscreen: document.getElementById('btn-hud-fullscreen'),
       btnHudPause: document.getElementById('btn-hud-pause'),
@@ -511,6 +516,9 @@ export class UIManager {
     this.elements.btnQuitMenu?.addEventListener('click', clickWrap(handlers.onQuitToMenu));
     this.elements.btnPlayAgain?.addEventListener('click', clickWrap(handlers.onPlayAgain));
     this.elements.btnResultsMenu?.addEventListener('click', clickWrap(handlers.onQuitToMenu));
+    this.elements.btnResultsSpectate?.addEventListener('click', clickWrap(handlers.onStartSpectate));
+    this.elements.btnSpectateNext?.addEventListener('click', clickWrap(handlers.onSpectateNext));
+    this.elements.btnSpectateExit?.addEventListener('click', clickWrap(handlers.onExitSpectate));
     this.elements.btnHudMute?.addEventListener('click', clickWrap(handlers.onToggleMute));
     this.elements.btnHudPause?.addEventListener('click', clickWrap(handlers.onPause));
     this.elements.btnHudCamEye?.addEventListener('click', clickWrap(handlers.onToggleCamera));
@@ -954,6 +962,19 @@ export class UIManager {
     }
   }
 
+  setSpectatorUI(active, targetName = '') {
+    this.elements.spectatorBar?.classList.toggle('hidden', !active);
+    this.elements.resultsScreen?.classList.toggle('active', !active && this.elements.resultsScreen?.dataset?.wasResults === '1');
+    if (this.elements.spectatorName && targetName) {
+      this.elements.spectatorName.textContent = targetName;
+    }
+  }
+
+  hideAllResultsSpectator() {
+    if (this.elements.resultsScreen) delete this.elements.resultsScreen.dataset.wasResults;
+    this.elements.spectatorBar?.classList.add('hidden');
+  }
+
   setLoadingProgress(percent, status) {
     const pct = Math.max(0, Math.min(100, Math.round(percent)));
     if (this.elements.loadingBar) {
@@ -1242,7 +1263,9 @@ export class UIManager {
     }
   }
 
-  showResults({ isVictory, rank, totalPlayers, kills, damage, survivalSec, reward = null }) {
+  showResults({ isVictory, rank, totalPlayers, kills, damage, survivalSec, reward = null, canSpectate = false }) {
+    this.elements.btnResultsSpectate?.classList.toggle('hidden', Boolean(isVictory || !canSpectate));
+    this.setSpectatorUI(false);
     if (this.elements.resultsTitle) {
       this.elements.resultsTitle.textContent = isVictory ? '#1 VICTORY ROYALE' : `#${rank} ELIMINATED`;
       this.elements.resultsTitle.classList.toggle('victory', isVictory);

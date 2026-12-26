@@ -668,10 +668,19 @@
           </div>
           <p id="results-reward" class="reward-banner hidden"></p>
           <div class="menu-actions" style="margin-top: 16px;">
+            <button id="btn-results-spectate" class="btn btn-secondary hidden" type="button">SPECTATE SURVIVORS</button>
             <button id="btn-play-again" class="btn btn-primary" type="button">PLAY AGAIN</button>
             <button id="btn-results-menu" class="btn btn-secondary" type="button">MAIN MENU</button>
           </div>
         </div>
+      </div>
+
+      <!-- Compact Spectator Bar (visible only while spectating after elimination) -->
+      <div id="spectator-bar" class="spectator-bar hidden" aria-label="Spectator Mode">
+        <span class="spectator-kicker">SPECTATING</span>
+        <strong id="spectator-name">SURVIVOR</strong>
+        <button id="btn-spectate-next" class="btn btn-secondary btn-sm" type="button">NEXT</button>
+        <button id="btn-spectate-exit" class="btn btn-ghost btn-sm" type="button">RESULTS</button>
       </div>
 
       <!-- Error Banner -->

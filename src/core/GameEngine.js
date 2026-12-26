@@ -213,6 +213,9 @@ export class GameEngine {
       onRestart: () => this.restartMatch(),
       onPlayAgain: () => this.restartMatch(),
       onQuitToMenu: () => this.returnToMainMenu(),
+      onStartSpectate: () => this.startSpectating(),
+      onSpectateNext: () => this.cycleSpectateTarget(),
+      onExitSpectate: () => this.exitSpectating(),
       onPause: () => this.pause(),
       onToggleCamera: () => this.toggleCamera(),
       onToggleMute: () => {
@@ -761,6 +764,10 @@ export class GameEngine {
   }
 
   _disposeMatchWorld() {
+    this._spectating = false;
+    this._spectateIndex = 0;
+    this._spectateAngle = 0;
+    this.uiManager?.hideAllResultsSpectator?.();
     this.audioManager?.stopVehicleEngine?.();
     this.audioManager?.setIndoorAcoustics?.(false);
     this.lobbyStage?.dispose();
@@ -2006,6 +2013,7 @@ export class GameEngine {
       ? Math.max(1, this.netClient.roomState?.playerCount || 1)
       : OFFLINE_TOTAL_PLAYERS;
 
+    const canSpectate = !isVictory && this._getAliveSpectateTargets().length > 0;
     this.uiManager.showResults({
       isVictory,
       rank,
@@ -2014,6 +2022,7 @@ export class GameEngine {
       damage: this.playerController?.damageDealt || 0,
       survivalSec,
       reward,
+      canSpectate,
     });
     this.stateManager.transition(GameState.RESULTS);
   }
@@ -2276,6 +2285,26 @@ export class GameEngine {
       }
     }
 
+    if (this._spectating && this.stateManager.is(GameState.RESULTS)) {
+      const list = this._getAliveSpectateTargets();
+      if (list.length === 0) {
+        this.exitSpectating();
+      } else {
+        const target = list[this._spectateIndex % list.length];
+        this._spectateAngle = (this._spectateAngle || 0) + dt * 0.35;
+        const p = target.position;
+        this.cameraManager.camera.position.set(
+          p.x + Math.sin(this._spectateAngle) * 7.5,
+          p.y + 4.2,
+          p.z + Math.cos(this._spectateAngle) * 7.5
+        );
+        this.cameraManager.camera.lookAt(p.x, p.y + 1.2, p.z);
+        if (this.uiManager.elements.spectatorName) {
+          this.uiManager.elements.spectatorName.textContent = target.name;
+        }
+      }
+    }
+
     this.environmentManager?.renderWaterReflection(
       this.rendererManager.renderer,
       this.sceneManager.scene,
@@ -2288,6 +2317,52 @@ export class GameEngine {
       this.physicsManager,
       this.botManager?.getAliveCount?.() || 0
     );
+  }
+
+  _getAliveSpectateTargets() {
+    const targets = [];
+    if (this.botManager?.bots) {
+      for (const b of this.botManager.bots) {
+        if (b.alive) targets.push({ name: b.callsign, position: b.position });
+      }
+    }
+    for (const rp of this.remotePlayers.values()) {
+      if (rp.alive) targets.push({ name: rp.username || 'OPERATOR', position: rp.position });
+    }
+    return targets;
+  }
+
+  startSpectating() {
+    const list = this._getAliveSpectateTargets();
+    if (list.length === 0) return false;
+    this._spectating = true;
+    this._spectateIndex = 0;
+    if (this.uiManager.elements.resultsScreen) {
+      this.uiManager.elements.resultsScreen.dataset.wasResults = '1';
+      this.uiManager.elements.resultsScreen.classList.remove('active');
+    }
+    this.uiManager.setSpectatorUI(true, list[0].name);
+    return true;
+  }
+
+  cycleSpectateTarget() {
+    const list = this._getAliveSpectateTargets();
+    if (list.length === 0) {
+      this.exitSpectating();
+      return null;
+    }
+    this._spectateIndex = (this._spectateIndex + 1) % list.length;
+    const t = list[this._spectateIndex];
+    this.uiManager.setSpectatorUI(true, t.name);
+    return t;
+  }
+
+  exitSpectating() {
+    this._spectating = false;
+    this.uiManager.setSpectatorUI(false);
+    if (this.stateManager.is(GameState.RESULTS)) {
+      this.uiManager.elements.resultsScreen?.classList.add('active');
+    }
   }
 
   dispose() {
