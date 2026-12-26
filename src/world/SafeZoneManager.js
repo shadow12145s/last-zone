@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 
-const ZONE_PHASES = [
+export const ZONE_PHASES = Object.freeze([
   { waitTime: 22, shrinkTime: 28, targetRadius: 185, damagePerSec: 2 },
   { waitTime: 18, shrinkTime: 24, targetRadius: 118, damagePerSec: 4 },
   { waitTime: 14, shrinkTime: 22, targetRadius: 68, damagePerSec: 6 },
   { waitTime: 12, shrinkTime: 18, targetRadius: 30, damagePerSec: 9 },
   { waitTime: 10, shrinkTime: 15, targetRadius: 8, damagePerSec: 13 },
-];
+]);
+
+export const INITIAL_ZONE_RADIUS = 268;
+export const FINAL_ZONE_DPS = 15;
 
 /**
  * Manages the shrinking Battle Royale Safe Zone ("THE LAST ZONE"),
@@ -32,6 +35,8 @@ export class SafeZoneManager {
     this.targetZ = 0;
     this.targetRadius = 185;
     this.damagePerSec = 2;
+    this.progress = 0;
+    this.onPhaseChange = null;
 
     this._wallMesh = null;
     this._ringMesh = null;
@@ -112,6 +117,9 @@ export class SafeZoneManager {
     if (this.phaseIndex >= ZONE_PHASES.length) {
       this.state = 'FINAL';
       this.timer = 0;
+      this.progress = 1;
+      this.damagePerSec = FINAL_ZONE_DPS;
+      this.onPhaseChange?.({ state: 'FINAL', phase: this.phaseIndex, damagePerSec: this.damagePerSec });
       return;
     }
 
@@ -132,39 +140,86 @@ export class SafeZoneManager {
 
     this.state = 'WAITING';
     this.timer = phase.waitTime;
+    this.progress = 0;
+    this.onPhaseChange?.({
+      state: 'WAITING',
+      phase: this.phaseIndex + 1,
+      waitTime: phase.waitTime,
+      targetRadius: phase.targetRadius,
+      damagePerSec: phase.damagePerSec,
+    });
+  }
+
+  getNetworkSnapshot() {
+    return {
+      phaseIndex: this.phaseIndex,
+      state: this.state,
+      timer: Number(this.timer.toFixed(2)),
+      progress: Number(this.progress.toFixed(3)),
+      currentX: Number(this.currentX.toFixed(2)),
+      currentZ: Number(this.currentZ.toFixed(2)),
+      currentRadius: Number(this.currentRadius.toFixed(2)),
+      targetX: Number(this.targetX.toFixed(2)),
+      targetZ: Number(this.targetZ.toFixed(2)),
+      targetRadius: Number(this.targetRadius.toFixed(2)),
+      damagePerSec: this.damagePerSec,
+    };
+  }
+
+  applyNetworkSnapshot(snap) {
+    if (!snap || typeof snap !== 'object') return;
+    if (Number.isFinite(snap.phaseIndex)) this.phaseIndex = snap.phaseIndex;
+    if (snap.state) this.state = snap.state;
+    if (Number.isFinite(snap.timer)) this.timer = snap.timer;
+    if (Number.isFinite(snap.progress)) this.progress = snap.progress;
+    if (Number.isFinite(snap.currentX)) this.currentX = snap.currentX;
+    if (Number.isFinite(snap.currentZ)) this.currentZ = snap.currentZ;
+    if (Number.isFinite(snap.currentRadius)) this.currentRadius = Math.max(1, snap.currentRadius);
+    if (Number.isFinite(snap.targetX)) this.targetX = snap.targetX;
+    if (Number.isFinite(snap.targetZ)) this.targetZ = snap.targetZ;
+    if (Number.isFinite(snap.targetRadius)) this.targetRadius = Math.max(1, snap.targetRadius);
+    if (Number.isFinite(snap.damagePerSec)) this.damagePerSec = snap.damagePerSec;
   }
 
   update(dt) {
-    if (this.state === 'FINAL') return;
+    this._pulseElapsed += dt;
 
-    const phase = ZONE_PHASES[this.phaseIndex];
-    if (!phase) return;
+    if (this.state !== 'FINAL') {
+      const phase = ZONE_PHASES[this.phaseIndex];
+      if (phase) {
+        this.timer -= dt;
+        if (this.state === 'WAITING') {
+          this.progress = Math.max(0, Math.min(1, 1 - Math.max(0, this.timer) / phase.waitTime));
+          if (this.timer <= 0) {
+            this.state = 'SHRINKING';
+            this.timer = phase.shrinkTime;
+            this.progress = 0;
+            this.onPhaseChange?.({
+              state: 'SHRINKING',
+              phase: this.phaseIndex + 1,
+              shrinkTime: phase.shrinkTime,
+              damagePerSec: phase.damagePerSec,
+            });
+          }
+        } else if (this.state === 'SHRINKING') {
+          const elapsed = phase.shrinkTime - Math.max(0, this.timer);
+          const t = Math.min(1, elapsed / phase.shrinkTime);
+          this.progress = t;
 
-    this.timer -= dt;
+          this.currentX = this.startX + (this.targetX - this.startX) * t;
+          this.currentZ = this.startZ + (this.targetZ - this.startZ) * t;
+          this.currentRadius = this.startRadius + (this.targetRadius - this.startRadius) * t;
 
-    if (this.state === 'WAITING') {
-      if (this.timer <= 0) {
-        this.state = 'SHRINKING';
-        this.timer = phase.shrinkTime;
-      }
-    } else if (this.state === 'SHRINKING') {
-      const elapsed = phase.shrinkTime - Math.max(0, this.timer);
-      const t = Math.min(1, elapsed / phase.shrinkTime);
-
-      this.currentX = this.startX + (this.targetX - this.startX) * t;
-      this.currentZ = this.startZ + (this.targetZ - this.startZ) * t;
-      this.currentRadius = this.startRadius + (this.targetRadius - this.startRadius) * t;
-
-      if (this.timer <= 0) {
-        this.currentX = this.targetX;
-        this.currentZ = this.targetZ;
-        this.currentRadius = this.targetRadius;
-        this.phaseIndex += 1;
-        this._planNextTarget();
+          if (this.timer <= 0) {
+            this.currentX = this.targetX;
+            this.currentZ = this.targetZ;
+            this.currentRadius = this.targetRadius;
+            this.phaseIndex += 1;
+            this._planNextTarget();
+          }
+        }
       }
     }
-
-    this._pulseElapsed += dt;
 
     if (this._wallMesh) {
       this._wallMesh.position.set(this.currentX, 42, this.currentZ);
@@ -172,9 +227,10 @@ export class SafeZoneManager {
       const u = this._wallMesh.material?.uniforms;
       if (u) {
         u.uTime.value = this._pulseElapsed;
-        u.uColor.value.setHex(this.state === 'SHRINKING' ? 0xef4444 : 0x3b82f6);
+        const hot = this.state === 'SHRINKING' || this.state === 'FINAL';
+        u.uColor.value.setHex(hot ? 0x3b82f6 : 0x2563eb);
         u.uBaseAlpha.value =
-          (this.state === 'SHRINKING' ? 0.34 : 0.24) + Math.sin(this._pulseElapsed * 3.5) * 0.05;
+          (hot ? 0.36 : 0.25) + Math.sin(this._pulseElapsed * 3.5) * 0.05;
       }
     }
 
@@ -182,7 +238,7 @@ export class SafeZoneManager {
       this._ringMesh.position.set(this.currentX, 1.4, this.currentZ);
       this._ringMesh.scale.setScalar(Math.max(1, this.currentRadius));
       this._ringMesh.material.color.setHex(
-        this.state === 'SHRINKING' ? 0xf87171 : 0x38bdf8
+        this.state === 'SHRINKING' || this.state === 'FINAL' ? 0xf87171 : 0x38bdf8
       );
     }
   }

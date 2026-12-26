@@ -150,23 +150,58 @@ export class MinimapRenderer {
     }
 
     if (safeZone) {
+      const curCenter = this._worldToMap(safeZone.currentX, safeZone.currentZ);
+      const curRadPx = Math.max(2, safeZone.currentRadius * scale);
+
+      // Translucent blue-zone danger overlay outside the active safe circle (evenodd cutout)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, this.size, this.size);
+      ctx.arc(curCenter.x, curCenter.y, curRadPx, 0, Math.PI * 2, true);
+      ctx.fillStyle = safeZone.state === 'SHRINKING' ? 'rgba(59, 130, 246, 0.34)' : 'rgba(37, 99, 235, 0.24)';
+      ctx.fill('evenodd');
+      ctx.restore();
+
       // Next target safe zone (dashed white)
       const nextCenter = this._worldToMap(safeZone.targetX, safeZone.targetZ);
+      const nextRadPx = Math.max(2, safeZone.targetRadius * scale);
       ctx.save();
       ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(nextCenter.x, nextCenter.y, Math.max(2, safeZone.targetRadius * scale), 0, Math.PI * 2);
+      ctx.arc(nextCenter.x, nextCenter.y, nextRadPx, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
-      // Current storm boundary (blue/red)
-      const curCenter = this._worldToMap(safeZone.currentX, safeZone.currentZ);
-      ctx.strokeStyle = safeZone.state === 'SHRINKING' ? '#ef4444' : '#38bdf8';
+      // Guiding dashed line from player toward next safe circle when outside it
+      if (playerPos) {
+        const distToNext = Math.hypot(playerPos.x - safeZone.targetX, playerPos.z - safeZone.targetZ);
+        if (distToNext > safeZone.targetRadius) {
+          const mpGuide = this._worldToMap(playerPos.x, playerPos.z);
+          const nx = (safeZone.targetX - playerPos.x) / Math.max(0.01, distToNext);
+          const nz = (safeZone.targetZ - playerPos.z) / Math.max(0.01, distToNext);
+          const edgePt = this._worldToMap(
+            safeZone.targetX - nx * safeZone.targetRadius,
+            safeZone.targetZ - nz * safeZone.targetRadius
+          );
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(mpGuide.x, mpGuide.y);
+          ctx.lineTo(edgePt.x, edgePt.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Current blue-zone boundary ring
+      ctx.strokeStyle = safeZone.state === 'SHRINKING' ? '#f87171' : '#38bdf8';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(curCenter.x, curCenter.y, Math.max(2, safeZone.currentRadius * scale), 0, Math.PI * 2);
+      ctx.arc(curCenter.x, curCenter.y, curRadPx, 0, Math.PI * 2);
       ctx.stroke();
     }
 

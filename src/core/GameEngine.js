@@ -602,6 +602,17 @@ export class GameEngine {
     this.environmentManager.build();
     this.volumetricFog?.build();
     this.safeZoneManager.init();
+    this._wasOutsideZone = false;
+    this.safeZoneManager.onPhaseChange = (ev) => {
+      if (this.activeMode === 'TRAINING_GROUND') return;
+      if (ev.state === 'SHRINKING') {
+        this.uiManager.addKillFeed('BLUE ZONE', `PHASE ${ev.phase} SHRINKING (${ev.damagePerSec} DPS)`, 'RUN');
+      } else if (ev.state === 'WAITING') {
+        this.uiManager.addKillFeed('SAFE ZONE', `PHASE ${ev.phase} SET — MOVE IN`, `${ev.waitTime}s`);
+      } else if (ev.state === 'FINAL') {
+        this.uiManager.addKillFeed('LAST ZONE', `FINAL CIRCLE (${ev.damagePerSec} DPS)`, 'FINAL');
+      }
+    };
     this.zoneDevices.init();
     this.effectsManager.init();
     this.throwableManager?.init();
@@ -1809,6 +1820,23 @@ export class GameEngine {
     this._zoneTickAccumulator -= 1.0;
 
     const dmg = this.safeZoneManager.damagePerSec;
+
+    if (
+      !this.isOnlineMatch &&
+      this.playerController?.alive &&
+      !this.playerController.isDeploying
+    ) {
+      const outside = !this.safeZoneManager.isInsideZone(
+        this.playerController.position.x,
+        this.playerController.position.z
+      );
+      if (outside && !this._wasOutsideZone) {
+        this.uiManager.addKillFeed('STORM WARNING', `OUTSIDE SAFE ZONE (-${dmg}/s)`, 'ALERT');
+      } else if (!outside && this._wasOutsideZone) {
+        this.uiManager.addKillFeed('SAFE ZONE', 'RETURNED TO SAFETY', 'OK');
+      }
+      this._wasOutsideZone = outside;
+    }
 
     if (
       !this.isOnlineMatch &&
