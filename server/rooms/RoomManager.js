@@ -546,12 +546,12 @@ export class RoomManager {
    * so all players share one synchronized zombie horde HP/death state.
    */
   handleZombieDamage(socket, payload = {}) {
-    const code = this.socketToRoom.get(socket.id);
-    if (!code) return;
-    const room = this.rooms.get(code);
+    const ref = this.socketToRoom.get(socket.id);
+    if (!ref) return;
+    const room = this.rooms.get(ref.roomCode);
     if (!room || room.state !== 'PLAYING' || room.mode !== 'ZOMBIE') return;
 
-    const shooter = room.players.find((p) => p.socketId === socket.id && p.alive);
+    const shooter = room.players.find((p) => p.playerId === ref.playerId && p.alive);
     if (!shooter) return;
 
     const zombieId = Number(payload.zombieId);
