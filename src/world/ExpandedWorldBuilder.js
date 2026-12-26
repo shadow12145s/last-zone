@@ -6,6 +6,7 @@ import {
   seededRandom,
 } from './TerrainNoise.js';
 import { getMaterialLibrary } from '../engine/MaterialLibrary.js';
+import { BuildingSystem } from './BuildingSystem.js';
 
 /**
  * Builds the expanded 640x640 Battle Royale world POIs, enterable buildings,
@@ -17,8 +18,10 @@ export class ExpandedWorldBuilder {
   constructor(physicsManager, buildingObstructions) {
     this.physicsManager = physicsManager;
     this.obstructions = buildingObstructions;
+    this.buildingSystem = new BuildingSystem(physicsManager);
     this._lodDetails = [];
     this._radarRotors = [];
+    this._lastTime = 0;
   }
 
   build(parentGroup) {
@@ -54,48 +57,9 @@ export class ExpandedWorldBuilder {
       return mesh;
     };
 
-    const addEnterableBuilding = (cx, cz, w, h, d, wallMat, roofMat, yaw = 0) => {
-      const gy = getTerrainHeight(cx, cz);
-      const t = 0.45;
-      const g = new THREE.Group();
-      g.position.set(cx, gy, cz);
-      g.rotation.y = yaw;
-      worldGroup.add(g);
-
-      // Register world-space helper
-      const cos = Math.cos(yaw);
-      const sin = Math.sin(yaw);
-      const placePart = (lx, ly, lz, pw, ph, pd, mat, collide = true) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), mat);
-        m.position.set(lx, ly, lz);
-        m.castShadow = ph > 0.6;
-        m.receiveShadow = true;
-        g.add(m);
-        if (collide) {
-          const wx = cx + lx * cos + lz * sin;
-          const wz = cz - lx * sin + lz * cos;
-          this.physicsManager.createStaticCuboid(wx, gy + ly, wz, pw * 0.5, ph * 0.5, pd * 0.5, yaw);
-        }
-      };
-
-      // Floor slab
-      placePart(0, 0.14, 0, w, 0.28, d, mats.concrete, true);
-      // Back wall
-      placePart(0, h * 0.5 + 0.14, -d * 0.5 + t * 0.5, w, h, t, wallMat);
-      // Left & right walls with doorways
-      const sideSeg = Math.max(1.2, (d - 2.6) * 0.5);
-      placePart(-w * 0.5 + t * 0.5, h * 0.5 + 0.14, -d * 0.5 + sideSeg * 0.5, t, h, sideSeg, wallMat);
-      placePart(-w * 0.5 + t * 0.5, h * 0.5 + 0.14, d * 0.5 - sideSeg * 0.5, t, h, sideSeg, wallMat);
-      placePart(w * 0.5 - t * 0.5, h * 0.5 + 0.14, -d * 0.5 + sideSeg * 0.5, t, h, sideSeg, wallMat);
-      placePart(w * 0.5 - t * 0.5, h * 0.5 + 0.14, d * 0.5 - sideSeg * 0.5, t, h, sideSeg, wallMat);
-      // Front wall split for wide entrance door
-      const frontSeg = Math.max(1.2, (w - 3.0) * 0.5);
-      placePart(-w * 0.5 + frontSeg * 0.5, h * 0.5 + 0.14, d * 0.5 - t * 0.5, frontSeg, h, t, wallMat);
-      placePart(w * 0.5 - frontSeg * 0.5, h * 0.5 + 0.14, d * 0.5 - t * 0.5, frontSeg, h, t, wallMat);
-      // Roof
-      placePart(0, h + 0.34, 0, w + 0.6, 0.42, d + 0.6, roofMat);
-      // Interior tactical cover crate
-      placePart(-w * 0.18, 0.72, -d * 0.14, 1.2, 0.9, 1.1, mats.wood);
+    const BS = this.buildingSystem;
+    const addEnterableBuilding = (archetype, cx, cz, yaw = 0) => {
+      BS.build(worldGroup, archetype, cx, cz, yaw);
     };
 
     const redRoofMat = new THREE.MeshStandardMaterial({
@@ -154,10 +118,11 @@ export class ExpandedWorldBuilder {
         addDecorBox(worldGroup, tw.x + 2.2, ty + tw.h + 1.35, tw.z - 1.5, 3.2, 1.4, 2.8, mats.darkSteel);
       }
 
-      // 3 enterable ground-floor shops / lobbies inside Metro City
-      addEnterableBuilding(-148, -32, 13, 4.4, 11, cityWallMat, cityAccentMat, 0);
-      addEnterableBuilding(-148, 12, 12, 4.2, 10, cityWallMat, cityAccentMat, Math.PI);
-      addEnterableBuilding(-172, -12, 11, 4.4, 12, cityAccentMat, mats.concrete, Math.PI * 0.5);
+      // Distinct furnished enterable buildings inside Metro City (apartment, office, shop, large residential)
+      addEnterableBuilding('apartment', -148, -32, 0);
+      addEnterableBuilding('office', -148, 12, Math.PI);
+      addEnterableBuilding('shop', -172, -12, Math.PI * 0.5);
+      addEnterableBuilding('largeHouse', -116, 26, -Math.PI * 0.5);
     }
 
     // =========================================================================
@@ -182,9 +147,9 @@ export class ExpandedWorldBuilder {
         }
       }
 
-      // 2 huge enterable steel hangars on north apron
-      addEnterableBuilding(cx - 34, cz - 24, 22, 7.6, 16, mats.darkSteel, mats.hazard, 0);
-      addEnterableBuilding(cx + 30, cz - 24, 22, 7.6, 16, mats.darkSteel, mats.concrete, 0);
+      // 2 furnished enterable steel hangar warehouses on north apron
+      addEnterableBuilding('warehouse', cx - 34, cz - 24, 0);
+      addEnterableBuilding('warehouse', cx + 30, cz - 24, 0);
 
       // Air Traffic Control Tower
       const tx = cx + 4;
@@ -232,9 +197,9 @@ export class ExpandedWorldBuilder {
         addBox(worldGroup, cx + ox, gy + 9.4, cz + oz, 5.2, 0.6, 5.2, mats.hazard);
       }
 
-      // 2 enterable military barracks + rotating radar tower
-      addEnterableBuilding(cx - 10, cz - 10, 16, 4.5, 9, mats.concrete, mats.darkSteel, 0);
-      addEnterableBuilding(cx + 12, cz + 8, 15, 4.5, 10, mats.darkSteel, mats.concrete, Math.PI * 0.5);
+      // 2 furnished enterable military barracks + rotating radar tower
+      addEnterableBuilding('militaryBuilding', cx - 10, cz - 10, 0);
+      addEnterableBuilding('militaryBuilding', cx + 12, cz + 8, Math.PI * 0.5);
 
       const radarMast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.85, 13, 10), mats.darkSteel);
       radarMast.position.set(cx + 14, gy + 6.5, cz - 12);
@@ -258,8 +223,8 @@ export class ExpandedWorldBuilder {
 
       addDecorBox(worldGroup, cx, gy + 0.06, cz, 52, 0.12, 46, mats.asphalt);
 
-      // Large enterable main factory hall
-      addEnterableBuilding(cx, cz - 4, 24, 8.2, 16, mats.darkSteel, mats.concrete, 0);
+      // Large furnished enterable factory hall with catwalk mezzanine & stairs
+      addEnterableBuilding('industrialBuilding', cx, cz - 4, 0);
 
       // Twin tall industrial smokestacks
       for (const sx of [cx + 18, cx + 23]) {
@@ -302,22 +267,37 @@ export class ExpandedWorldBuilder {
       addBox(worldGroup, cx - 10, gy + 8, cz + 4, 1.2, 16, 1.2, mats.hazard);
       addBox(worldGroup, cx - 13, gy + 16.2, cz + 10, 7.5, 1.3, 22, mats.hazard);
 
-      // Enterable harbor warehouse
-      addEnterableBuilding(cx + 12, cz - 14, 16, 5.2, 10, mats.darkSteel, mats.hazard, 0);
+      // Furnished enterable harbor warehouse
+      addEnterableBuilding('warehouse', cx + 12, cz - 14, 0);
     }
 
     // =========================================================================
     // 6. SMALL VILLAGES (PINE VILLAGE & VALLEY HAMLET)
     // =========================================================================
     {
-      const villageClusters = [
-        { cx: -78, cz: 124, homes: [[-8, -4, 0.15], [8, -2, -0.25], [-2, 12, Math.PI * 0.5], [14, 10, 0.08]] },
-        { cx: 112, cz: -136, homes: [[-9, -6, 0.2], [7, -4, -0.15], [0, 10, 0.05]] },
+      const villageSpecs = [
+        {
+          cx: -78, cz: 124,
+          homes: [
+            ['villageHouse', -11, -7, 0.15],
+            ['largeHouse', 10, -4, -0.2],
+            ['villageHouse', -6, 14, Math.PI * 0.5],
+            ['shop', 15, 13, 0.08],
+          ],
+        },
+        {
+          cx: 112, cz: -136,
+          homes: [
+            ['villageHouse', -11, -7, 0.2],
+            ['villageHouse', 9, -6, -0.15],
+            ['largeHouse', 0, 12, 0.05],
+          ],
+        },
       ];
-      for (const v of villageClusters) {
-        this.obstructions.push({ x: v.cx, z: v.cz, r: 28 });
-        for (const [ox, oz, rot] of v.homes) {
-          addEnterableBuilding(v.cx + ox, v.cz + oz, 8.2, 3.6, 6.8, villageWallMat, redRoofMat, rot);
+      for (const v of villageSpecs) {
+        this.obstructions.push({ x: v.cx, z: v.cz, r: 30 });
+        for (const [kind, ox, oz, rot] of v.homes) {
+          addEnterableBuilding(kind, v.cx + ox, v.cz + oz, rot);
         }
       }
     }
@@ -328,10 +308,10 @@ export class ExpandedWorldBuilder {
     {
       const cx = -142;
       const cz = 132;
-      this.obstructions.push({ x: cx, z: cz, r: 30 });
-      addEnterableBuilding(cx - 8, cz - 6, 10, 4.0, 9, ruinsMat, ruinsMat, 0.2);
-      addEnterableBuilding(cx + 10, cz + 4, 11, 3.4, 8, ruinsMat, mats.concrete, -0.35);
-      addEnterableBuilding(cx - 4, cz + 14, 9, 3.0, 8, ruinsMat, ruinsMat, 0.5);
+      this.obstructions.push({ x: cx, z: cz, r: 32 });
+      addEnterableBuilding('abandonedStructure', cx - 10, cz - 8, 0.2);
+      addEnterableBuilding('abandonedStructure', cx + 11, cz + 4, -0.35);
+      addEnterableBuilding('abandonedStructure', cx - 4, cz + 16, 0.5);
     }
 
     // =========================================================================
@@ -520,6 +500,10 @@ export class ExpandedWorldBuilder {
   }
 
   update(elapsedTime, cameraPos = null) {
+    const dt = this._lastTime > 0 ? Math.min(0.1, Math.max(0.001, elapsedTime - this._lastTime)) : 0.016;
+    this._lastTime = elapsedTime;
+    this.buildingSystem?.update(dt, cameraPos);
+
     for (let i = 0; i < this._radarRotors.length; i += 1) {
       this._radarRotors[i].rotation.y = elapsedTime * 0.85;
     }
@@ -534,6 +518,7 @@ export class ExpandedWorldBuilder {
   }
 
   dispose() {
+    this.buildingSystem?.dispose();
     this._lodDetails = [];
     this._radarRotors = [];
   }
