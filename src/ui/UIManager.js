@@ -5,6 +5,7 @@ import { ISLAND_CONFIG, MAP_DEFS, getRoadFactor, getTerrainHeight } from '../wor
 import { MinimapRenderer } from './MinimapRenderer.js';
 import { HudCustomizer } from './HudCustomizer.js';
 import { HudAutoLayout } from './HudAutoLayout.js';
+import { InventoryController } from './InventoryController.js';
 import {
   getRarityCss,
   getLootDisplayInfo,
@@ -233,6 +234,9 @@ export class UIManager {
       bpGroundList: document.getElementById('bp-ground-list'),
       bpSuppliesList: document.getElementById('bp-supplies-list'),
       bpWeaponsList: document.getElementById('bp-weapons-list'),
+      bpCapFill: document.getElementById('bp-cap-fill'),
+      bpCapText: document.getElementById('bp-cap-text'),
+      bpInspector: document.getElementById('bp-inspector'),
       btnUseMedkit: document.getElementById('btn-use-medkit'),
       btnUseShield: document.getElementById('btn-use-shield'),
       pointerHint: document.getElementById('hud-pointer-hint'),
@@ -325,6 +329,29 @@ export class UIManager {
       onLayoutChange: () => this.hudCustomizer?.reclampAll(),
     });
     this.hudAutoLayout.start();
+    this.inventoryController = new InventoryController(
+      {
+        drawer: this.elements.backpackDrawer,
+        groundList: this.elements.bpGroundList,
+        suppliesList: this.elements.bpSuppliesList,
+        weaponsList: this.elements.bpWeaponsList,
+        capFill: this.elements.bpCapFill,
+        capText: this.elements.bpCapText,
+        inspector: this.elements.bpInspector,
+      },
+      {
+        onUiClick: () => this._handlers.onUiClick?.(),
+        onSwitchSlot: (idx) => this._handlers.onSwitchSlot?.(idx),
+        onSwapSlots: () => this._handlers.onSwapWeaponSlots?.(),
+        onReloadSlot: (idx) => this._handlers.onReloadWeaponSlot?.(idx),
+        onDropWeapon: (idx) => this._handlers.onDropWeapon?.(idx),
+        onDetachAttachment: (slotIdx, attSlot) => this._handlers.onDetachAttachment?.(slotIdx, attSlot),
+        onUseSupply: (type) => this._handlers.onUseSupply?.(type),
+        onDropSupply: (type) => this._handlers.onDropSupply?.(type),
+        onPickupItemById: (id) => this._handlers.onPickupItemById?.(id),
+      },
+      getWeaponSvg
+    );
     this._bakeMatchmakingRadarMap();
     this._mmSearchStartedAt = 0;
     this._lastHudUpdate = 0;
@@ -1161,95 +1188,7 @@ export class UIManager {
 
   renderBackpack(player, nearbyPickups = []) {
     if (!player || !this.elements.backpackDrawer || this.elements.backpackDrawer.classList.contains('hidden')) return;
-
-    const wKey = player.slots.map((w, i) => (w ? `${i}:${w.id}:${w.mag}:${w.reserve}:${JSON.stringify(w.attachments || {})}:${player.activeSlot === i}` : `${i}:_`)).join('|');
-    const gKey = nearbyPickups.map((it) => it.id).join(',');
-    const eqKey = `${player.helmetLevel}:${player.armorLevel}:${player.backpackLevel}:${player.bandages}:${player.energyDrinks}`;
-    const bpKey = `${wKey}#${player.medkits},${player.shields}#${eqKey}#${gKey}`;
-    if (bpKey === this._lastBackpackKey) return;
-    this._lastBackpackKey = bpKey;
-
-    if (this.elements.bpWeaponsList) {
-      this.elements.bpWeaponsList.innerHTML = '';
-      for (let i = 0; i < 2; i += 1) {
-        const w = player.slots[i];
-        const card = document.createElement('div');
-        card.className = 'pubg-bp-item';
-        if (!w) {
-          card.innerHTML = `<strong>SLOT ${i + 1}: EMPTY</strong><small>Pick up a weapon from ground loot</small>`;
-        } else {
-          const def = WeaponDefs[w.id];
-          const attNames = Object.values(w.attachments || {})
-            .map((id) => ATTACHMENT_DEFS[id]?.label || id)
-            .join(' • ');
-          card.innerHTML = `
-            <strong>${def.name} ${player.activeSlot === i ? '(EQUIPPED)' : ''}</strong>
-            <div class="pubg-w-icon">${getWeaponSvg(def.id)}</div>
-            <small>Ammo: ${w.mag} / ${w.reserve} • DMG ${def.damage}</small>
-            ${attNames ? `<small style="color:#38bdf8">${attNames}</small>` : ''}
-            <div class="pubg-bp-item-actions">
-              <button class="btn btn-secondary btn-sm bp-eq" type="button">EQUIP</button>
-              <button class="btn br-btn-red btn-sm bp-drop" type="button">DROP</button>
-            </div>
-          `;
-          card.querySelector('.bp-eq')?.addEventListener('click', () => {
-            this._handlers.onUiClick?.();
-            this._handlers.onSwitchSlot?.(i);
-          });
-          card.querySelector('.bp-drop')?.addEventListener('click', () => {
-            this._handlers.onUiClick?.();
-            this._handlers.onDropWeapon?.(i);
-          });
-        }
-        this.elements.bpWeaponsList.appendChild(card);
-      }
-    }
-
-    if (this.elements.bpSuppliesList) {
-      this.elements.bpSuppliesList.innerHTML = '';
-      const eqInfo = document.createElement('div');
-      eqInfo.className = 'pubg-bp-item';
-      eqInfo.innerHTML = `<strong>GEAR: HLM Lv.${player.helmetLevel || 0} • VEST Lv.${player.armorLevel || 0} • BAG Lv.${player.backpackLevel || 0}</strong><small>Consumable Cap: ${player.getMaxConsumableCap?.() ?? 4}</small>`;
-      this.elements.bpSuppliesList.appendChild(eqInfo);
-
-      const supplies = [
-        { label: `MEDKIT (+50 HP) × ${player.medkits}`, can: player.medkits > 0, fn: () => this._handlers.onUseMedkit?.() },
-        { label: `BANDAGE (+20 HP) × ${player.bandages ?? 0}`, can: (player.bandages ?? 0) > 0, fn: () => player.startHeal?.('BANDAGE') },
-        { label: `SHIELD CELL (+50) × ${player.shields}`, can: player.shields > 0, fn: () => this._handlers.onUseShield?.() },
-        { label: `ENERGY (+15 HP/+25 SHD) × ${player.energyDrinks ?? 0}`, can: (player.energyDrinks ?? 0) > 0, fn: () => player.startHeal?.('ENERGY') },
-      ];
-      for (const s of supplies) {
-        const card = document.createElement('div');
-        card.className = 'pubg-bp-item';
-        card.innerHTML = `<strong>${s.label}</strong><button class="btn btn-primary btn-sm" type="button" ${s.can ? '' : 'disabled'}>USE</button>`;
-        card.querySelector('button')?.addEventListener('click', () => {
-          this._handlers.onUiClick?.();
-          s.fn();
-        });
-        this.elements.bpSuppliesList.appendChild(card);
-      }
-    }
-
-    if (this.elements.bpGroundList) {
-      this.elements.bpGroundList.innerHTML = '';
-      if (nearbyPickups.length === 0) {
-        this.elements.bpGroundList.innerHTML = '<div class="pubg-bp-empty">No loot nearby</div>';
-      } else {
-        for (const it of nearbyPickups) {
-          const info = getLootDisplayInfo(it);
-          const color = getRarityCss(info.rarity);
-          const card = document.createElement('div');
-          card.className = 'pubg-bp-item';
-          card.style.borderLeft = `3px solid ${color}`;
-          card.innerHTML = `<strong style="display:flex;align-items:center;gap:6px">${getLootIconSvg(info.icon)} ${info.label}</strong><small style="color:${color}">${info.rarity}${info.detail ? ` • ${info.detail}` : ''}</small><button class="btn btn-secondary btn-sm" type="button">PICK UP</button>`;
-          card.querySelector('button')?.addEventListener('click', () => {
-            this._handlers.onUiClick?.();
-            this._handlers.onPickupItemById?.(it.id);
-          });
-          this.elements.bpGroundList.appendChild(card);
-        }
-      }
-    }
+    this.inventoryController?.render(player, nearbyPickups);
   }
 
   renderPickupList(nearbyPickups = []) {

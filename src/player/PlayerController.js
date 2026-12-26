@@ -10,6 +10,7 @@ import {
   HELMET_REDUCTION,
   ARMOR_REDUCTION,
   BACKPACK_CAPS,
+  WEAPON_AMMO_FAMILY,
   isAmmoCompatible,
   getEffectiveWeaponStats,
 } from '../world/LootDefs.js';
@@ -408,6 +409,67 @@ export class PlayerController {
     if (this.slots[other]) {
       this.switchSlot(other);
     }
+  }
+
+  swapWeaponSlots() {
+    if (!this.slots[0] && !this.slots[1]) return false;
+    const tmp = this.slots[0];
+    this.slots[0] = this.slots[1];
+    this.slots[1] = tmp;
+    this.activeSlot = this.activeSlot === 0 ? 1 : 0;
+    this.reloadTimer = 0;
+    this._refreshWeaponAppearance();
+    return true;
+  }
+
+  dropSupplyItem(type) {
+    if (type === 'MEDKIT' && this.medkits > 0) {
+      this.medkits -= 1;
+      return { type: LootType.MEDKIT, itemId: 'MEDKIT', rarity: 'RARE' };
+    }
+    if (type === 'BANDAGE' && this.bandages > 0) {
+      this.bandages -= 1;
+      return { type: LootType.BANDAGE, itemId: 'BANDAGE', rarity: 'COMMON' };
+    }
+    if (type === 'SHIELD' && this.shields > 0) {
+      this.shields -= 1;
+      return { type: LootType.SHIELD, itemId: 'SHIELD', rarity: 'UNCOMMON' };
+    }
+    if (type === 'ENERGY' && this.energyDrinks > 0) {
+      this.energyDrinks -= 1;
+      return { type: LootType.ENERGY, itemId: 'ENERGY', rarity: 'UNCOMMON' };
+    }
+    return null;
+  }
+
+  detachAttachment(slotIdx, attachSlot) {
+    const w = this.slots[slotIdx];
+    if (!w || !w.attachments || !w.attachments[attachSlot]) return null;
+    const itemId = w.attachments[attachSlot];
+    delete w.attachments[attachSlot];
+    const eff = getEffectiveWeaponStats(w);
+    if (w.mag > eff.magSize) {
+      const overflow = w.mag - eff.magSize;
+      w.mag = eff.magSize;
+      w.reserve += overflow;
+    }
+    return {
+      type: LootType.ATTACHMENT,
+      itemId,
+      rarity: ATTACHMENT_DEFS[itemId]?.rarity || 'UNCOMMON',
+    };
+  }
+
+  getAmmoSummary() {
+    const summary = { RIFLE: 0, SMG: 0, SHOTGUN: 0, SNIPER: 0, PISTOL: 0 };
+    for (const w of this.slots) {
+      if (!w) continue;
+      const fam = WEAPON_AMMO_FAMILY[w.id];
+      if (fam && summary[fam] !== undefined) {
+        summary[fam] += w.reserve || 0;
+      }
+    }
+    return summary;
   }
 
   dropWeapon(slotIndex = this.activeSlot) {

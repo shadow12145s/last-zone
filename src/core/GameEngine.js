@@ -203,6 +203,48 @@ export class GameEngine {
       onUseShield: () => this.playerController?.startHeal('SHIELD'),
       onToggleBackpack: () => this._toggleBackpack(),
       onDropWeapon: (slotIdx) => this._dropWeapon(slotIdx),
+      onSwapWeaponSlots: () => {
+        if (this.playerController?.swapWeaponSlots()) {
+          this.uiManager.inventoryController?.resetCache();
+          this.uiManager.renderBackpack(this.playerController, this._nearbyPickups || []);
+        }
+      },
+      onReloadWeaponSlot: (slotIdx) => {
+        if (!this.playerController) return;
+        this.playerController.switchSlot(slotIdx);
+        if (this.playerController.startReload()) this.audioManager.playReload();
+      },
+      onDetachAttachment: (slotIdx, attSlot) => {
+        if (!this.playerController) return;
+        const detached = this.playerController.detachAttachment(slotIdx, attSlot);
+        if (detached) {
+          const fx = this.playerController.position.x - Math.sin(this.cameraManager.yaw) * 1.1;
+          const fz = this.playerController.position.z - Math.cos(this.cameraManager.yaw) * 1.1;
+          this.lootManager.spawnPickup(detached.type, fx, fz, null, null, {
+            itemId: detached.itemId,
+            rarity: detached.rarity,
+          });
+          this.uiManager.addKillFeed('DETACHED', `${attSlot.toUpperCase()} DROPPED`, 'GEAR');
+        }
+      },
+      onUseSupply: (type) => {
+        if (this.playerController?.startHeal(type)) {
+          this.uiManager.addKillFeed('HEALING', `USING ${type}`, 'SUPPLY');
+        }
+      },
+      onDropSupply: (type) => {
+        if (!this.playerController) return;
+        const dropped = this.playerController.dropSupplyItem(type);
+        if (dropped) {
+          const fx = this.playerController.position.x - Math.sin(this.cameraManager.yaw) * 1.1;
+          const fz = this.playerController.position.z - Math.cos(this.cameraManager.yaw) * 1.1;
+          this.lootManager.spawnPickup(dropped.type, fx, fz, null, null, {
+            itemId: dropped.itemId,
+            rarity: dropped.rarity,
+          });
+          this.uiManager.addKillFeed('DROPPED', type, 'SUPPLY');
+        }
+      },
       onPickupItemById: (id) => this._pickupItemById(id),
       onManualPickup: () => this._tryManualPickup(),
       onSaveSettings: (updated) => this._applySettings(updated),
@@ -1223,6 +1265,7 @@ export class GameEngine {
     this.uiManager.setBackpackOpen(this._backpackOpen);
     if (this._backpackOpen) {
       this.inputManager.exitPointerLock();
+      this.uiManager.inventoryController?.resetCache();
       this.uiManager.renderBackpack(this.playerController, this._nearbyPickups || []);
     }
   }

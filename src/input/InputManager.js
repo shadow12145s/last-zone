@@ -241,7 +241,7 @@ export class InputManager {
         this._callbacks.onUseShield?.();
         return;
       }
-      if ((e.code === 'KeyB' || e.code === 'Tab') && !e.repeat) {
+      if ((e.code === 'KeyB' || e.code === 'KeyI' || e.code === 'Tab') && !e.repeat) {
         e.preventDefault();
         this._callbacks.onToggleBackpack?.();
         return;
