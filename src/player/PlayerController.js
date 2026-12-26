@@ -50,6 +50,7 @@ export class PlayerController {
     this.isAiming = false;
     this.isCrouching = false;
     this.inVehicle = null;
+    this.animState = 'IDLE';
 
     // Combat & BR stats
     this.alive = true;
@@ -86,6 +87,9 @@ export class PlayerController {
 
     this._coyoteTimer = 0;
     this._jumpBufferTimer = 0;
+    this._wasGrounded = true;
+    this._landSquash = 0;
+    this._idleBreath = 0;
     this._animPhase = 0;
     this._characterYaw = 0;
     this._recoilAnim = 0;
@@ -136,6 +140,7 @@ export class PlayerController {
     this.isAiming = false;
     this.isCrouching = false;
     this.inVehicle = null;
+    this.animState = 'IDLE';
     this.isDeploying = Boolean(options.deployFromSky);
 
     this.alive = true;
@@ -166,6 +171,10 @@ export class PlayerController {
 
     this._coyoteTimer = 0;
     this._jumpBufferTimer = 0;
+    this._wasGrounded = true;
+    this._landSquash = 0;
+    this._idleBreath = 0;
+    this.animState = 'IDLE';
     this._characterYaw = Math.PI;
     this._recoilAnim = 0;
 
@@ -841,10 +850,13 @@ export class PlayerController {
       }
     }
 
-    const accel = this.isGrounded ? 16 : 6.5;
+    const accel = this.isGrounded ? (hasMoveInput ? 16 : 19) : 6.5;
     const blend = Math.min(1, accel * dt);
     this.velocity.x += (this._moveDir.x * targetSpeed - this.velocity.x) * blend;
     this.velocity.z += (this._moveDir.z * targetSpeed - this.velocity.z) * blend;
+
+    const prevGrounded = this.isGrounded;
+    const prevVelY = this.velocity.y;
 
     if (this.isGrounded) {
       this._coyoteTimer = 0.12;
@@ -862,6 +874,23 @@ export class PlayerController {
     }
 
     this._applyPhysicsMovement(dt);
+
+    // Detect real landing impact & trigger landing squash animation
+    if (!prevGrounded && this.isGrounded && prevVelY < -4.0) {
+      this._landSquash = Math.min(1.0, Math.abs(prevVelY) / 16.0);
+    }
+    this._wasGrounded = this.isGrounded;
+
+    // Update live movement animation state
+    const hSpeed = this.horizontalSpeed;
+    if (this.isDeploying) this.animState = 'DEPLOY';
+    else if (!this.isGrounded) this.animState = this.velocity.y > 0.5 ? 'JUMP' : 'FALL';
+    else if (this._landSquash > 0.18) this.animState = 'LAND';
+    else if (this.isCrouching) this.animState = hSpeed > 0.35 ? 'CROUCH_WALK' : 'CROUCH';
+    else if (this.isSprinting && hSpeed > 4.5) this.animState = 'SPRINT';
+    else if (hSpeed > 5.2) this.animState = 'RUN';
+    else if (hSpeed > 0.35) this.animState = 'WALK';
+    else this.animState = 'IDLE';
   }
 
   _applyPhysicsMovement(dt) {
@@ -880,8 +909,10 @@ export class PlayerController {
     const cur = this._body.translation();
     const limit = ISLAND_CONFIG.size * 0.5 - 4;
     this._nextPos.x = Math.max(-limit, Math.min(limit, cur.x + resolved.x));
-    this._nextPos.y = Math.max(-2.0, cur.y + resolved.y);
     this._nextPos.z = Math.max(-limit, Math.min(limit, cur.z + resolved.z));
+    // Anti-tunnel safety clamp prevents falling beneath terrain heightfield
+    const minGroundY = getTerrainHeight(this._nextPos.x, this._nextPos.z) + CAPSULE_CENTER_TO_FEET - 0.15;
+    this._nextPos.y = Math.max(minGroundY, cur.y + resolved.y);
 
     this._body.setNextKinematicTranslation(this._nextPos);
     this.position.set(
@@ -909,10 +940,28 @@ export class PlayerController {
     }
 
     this._root.rotation.y = this._characterYaw;
+    if (this._landSquash > 0) {
+      this._landSquash = Math.max(0, this._landSquash - dt * 5.2);
+    }
+    this._idleBreath += dt * 2.1;
+
     if (this._parts.bodyRig) {
-      const targetBodyY = this.isCrouching ? -0.32 : 0;
-      this._parts.bodyRig.position.y += (targetBodyY - this._parts.bodyRig.position.y) * Math.min(1, 12 * dt);
-      const targetLean = this.isCrouching ? 0.18 : 0;
+      const crouchOffset = this.isCrouching ? -0.34 : 0;
+      const landDip = -this._landSquash * 0.2;
+      const strideBob = this.isGrounded && speed > 0.4
+        ? Math.abs(Math.sin(this._animPhase)) * (this.isSprinting ? 0.065 : 0.032)
+        : 0;
+      const idleBob = this.isGrounded && speed <= 0.4
+        ? Math.sin(this._idleBreath) * 0.014
+        : 0;
+      const targetBodyY = crouchOffset + landDip + strideBob + idleBob;
+      this._parts.bodyRig.position.y += (targetBodyY - this._parts.bodyRig.position.y) * Math.min(1, 13 * dt);
+
+      const targetLean = this.isCrouching
+        ? 0.22
+        : this.isSprinting && speed > 4.5
+          ? 0.14
+          : this._landSquash * 0.18;
       this._parts.bodyRig.rotation.x += (targetLean - this._parts.bodyRig.rotation.x) * Math.min(1, 12 * dt);
     }
     if (this._recoilAnim > 0) {
@@ -921,23 +970,33 @@ export class PlayerController {
 
     if (!this.isFirstPerson && this._parts.legL) {
       if (this.isDeploying) {
-        this._parts.legL.rotation.x = 0.15;
-        this._parts.legR.rotation.x = -0.15;
+        this._parts.legL.rotation.x = 0.18;
+        this._parts.legR.rotation.x = -0.18;
         this._parts.armL.rotation.x = -2.4;
         this._parts.armR.rotation.x = -2.4;
       } else if (this.isGrounded && speed > 0.4) {
-        const freq = this.isSprinting ? 13 : 9;
+        const freq = this.isCrouching ? 7.2 : this.isSprinting ? 13.5 : 9.4;
+        const amp = this.isCrouching ? 0.34 : this.isSprinting ? 0.78 : 0.5;
         this._animPhase += dt * freq;
-        const swing = Math.sin(this._animPhase) * (this.isSprinting ? 0.72 : 0.48);
+        const swing = Math.sin(this._animPhase) * amp;
         this._parts.legL.rotation.x = swing;
         this._parts.legR.rotation.x = -swing;
-        this._parts.armL.rotation.x = -swing * 0.75;
-        this._parts.armR.rotation.x = this.isAiming ? -1.45 - this._recoilAnim : swing * 0.75;
+        this._parts.armL.rotation.x = -swing * 0.78;
+        this._parts.armR.rotation.x = this.isAiming || this.activeWeapon
+          ? -1.42 - this._recoilAnim + Math.sin(this._animPhase) * 0.04
+          : swing * 0.78;
       } else if (!this.isGrounded) {
-        this._parts.legL.rotation.x = 0.25;
-        this._parts.legR.rotation.x = -0.25;
-        this._parts.armL.rotation.x = -0.4;
-        this._parts.armR.rotation.x = this.isAiming ? -1.45 - this._recoilAnim : -0.4;
+        // Distinct rising Jump vs descending Fall pose
+        const rising = this.velocity.y > 0.5;
+        const blendAir = Math.min(1, 10 * dt);
+        const lTarget = rising ? 0.48 : 0.18;
+        const rTarget = rising ? -0.26 : -0.06;
+        this._parts.legL.rotation.x += (lTarget - this._parts.legL.rotation.x) * blendAir;
+        this._parts.legR.rotation.x += (rTarget - this._parts.legR.rotation.x) * blendAir;
+        this._parts.armL.rotation.x += (-0.55 - this._parts.armL.rotation.x) * blendAir;
+        this._parts.armR.rotation.x = this.isAiming
+          ? -1.45 - this._recoilAnim
+          : this._parts.armR.rotation.x + (-0.42 - this._parts.armR.rotation.x) * blendAir;
       } else {
         const idleBlend = Math.min(1, 10 * dt);
         this._parts.legL.rotation.x *= 1 - idleBlend;
@@ -945,7 +1004,9 @@ export class PlayerController {
         this._parts.armL.rotation.x *= 1 - idleBlend;
         this._parts.armR.rotation.x = this.isAiming
           ? -1.45 - this._recoilAnim
-          : this._parts.armR.rotation.x * (1 - idleBlend);
+          : this.activeWeapon
+            ? -0.95 - this._recoilAnim + Math.sin(this._idleBreath) * 0.02
+            : this._parts.armR.rotation.x * (1 - idleBlend);
       }
     }
   }

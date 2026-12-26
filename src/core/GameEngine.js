@@ -2002,6 +2002,8 @@ export class GameEngine {
             z: this.playerController.position.z,
             yaw: this.cameraManager.yaw,
             isSprinting: this.playerController.isSprinting,
+            isCrouching: this.playerController.isCrouching,
+            isGrounded: this.playerController.isGrounded,
             isDeploying: this.playerController.isDeploying,
           },
           nowMs

@@ -430,6 +430,8 @@ export class RoomManager {
       z: player.z,
       yaw: player.yaw,
       isSprinting: Boolean(payload.isSprinting),
+      isCrouching: Boolean(payload.isCrouching),
+      isGrounded: payload.isGrounded !== false,
       isDeploying: Boolean(payload.isDeploying),
       alive: player.alive,
     });

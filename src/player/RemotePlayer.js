@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { CharacterSkins } from '../core/ProfileStore.js';
 
 function createNameTag(name, isTeammate) {
+  if (typeof document === 'undefined') {
+    return new THREE.Object3D();
+  }
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 56;
@@ -41,6 +44,8 @@ export class RemotePlayer {
     this._targetYaw = meta.yaw || 0;
     this._currentYaw = this._targetYaw;
     this._isSprinting = false;
+    this._isCrouching = false;
+    this._isGrounded = true;
     this._isDeploying = false;
     this._animPhase = 0;
 
@@ -114,8 +119,14 @@ export class RemotePlayer {
       this._targetYaw = state.yaw;
     }
     this._isSprinting = Boolean(state.isSprinting);
+    this._isCrouching = Boolean(state.isCrouching);
+    this._isGrounded = state.isGrounded !== false;
     this._isDeploying = Boolean(state.isDeploying);
     this.alive = state.alive !== false;
+    // Anti-jitter snap guard on large teleports (> 18m)
+    if (this.position.distanceToSquared(this._targetPos) > 324) {
+      this.position.copy(this._targetPos);
+    }
     this._root.visible = this.alive;
     if (this._chute) {
       this._chute.visible = this._isDeploying;
@@ -142,21 +153,29 @@ export class RemotePlayer {
     this._root.rotation.y = this._currentYaw;
 
     const distMoved = Math.hypot(this.position.x - prevX, this.position.z - prevZ) / Math.max(0.001, dt);
+    const crouchY = this._isCrouching ? -0.28 : 0;
+    this._root.position.y = this.position.y + crouchY;
+
     if (this._isDeploying) {
       this._parts.armL.rotation.x = -2.2;
       this._parts.armR.rotation.x = -2.2;
+    } else if (!this._isGrounded) {
+      this._parts.legL.rotation.x = 0.35;
+      this._parts.legR.rotation.x = -0.2;
+      this._parts.armL.rotation.x = -0.5;
+      this._parts.armR.rotation.x = -1.2;
     } else if (distMoved > 0.6) {
-      this._animPhase += dt * (this._isSprinting ? 13 : 9);
-      const swing = Math.sin(this._animPhase) * (this._isSprinting ? 0.7 : 0.45);
+      this._animPhase += dt * (this._isCrouching ? 7.2 : this._isSprinting ? 13.5 : 9.4);
+      const swing = Math.sin(this._animPhase) * (this._isCrouching ? 0.32 : this._isSprinting ? 0.72 : 0.48);
       this._parts.legL.rotation.x = swing;
       this._parts.legR.rotation.x = -swing;
-      this._parts.armL.rotation.x = -swing * 0.7;
-      this._parts.armR.rotation.x = -1.2;
+      this._parts.armL.rotation.x = -swing * 0.72;
+      this._parts.armR.rotation.x = -1.28;
     } else {
-      this._parts.legL.rotation.x *= 0.85;
-      this._parts.legR.rotation.x *= 0.85;
-      this._parts.armL.rotation.x *= 0.85;
-      this._parts.armR.rotation.x = -1.2;
+      this._parts.legL.rotation.x *= 0.84;
+      this._parts.legR.rotation.x *= 0.84;
+      this._parts.armL.rotation.x *= 0.84;
+      this._parts.armR.rotation.x = -1.15;
     }
   }
 
