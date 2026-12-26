@@ -14,6 +14,7 @@ import { EnvironmentManager } from '../world/EnvironmentManager.js';
 import { DynamicPropsManager } from '../world/DynamicPropsManager.js';
 import { VolumetricFog } from '../world/VolumetricFog.js';
 import { LootManager, LootType } from '../world/LootManager.js';
+import { getEffectiveWeaponStats, isAmmoCompatible } from '../world/LootDefs.js';
 import { SafeZoneManager } from '../world/SafeZoneManager.js';
 import { ZoneDevices } from '../world/ZoneDevices.js';
 import { CombatEffectsManager } from '../combat/CombatEffectsManager.js';
@@ -563,9 +564,9 @@ export class GameEngine {
 
     if (isTraining) {
       this.trainingTargets.init();
-      this.lootManager.init(2026);
+      this.lootManager.init(2026, this.physicsManager);
     } else if (!isWaiting) {
-      this.lootManager.init(seed ?? (Date.now() & 0xffffff));
+      this.lootManager.init(seed ?? (Date.now() & 0xffffff), this.physicsManager);
     }
 
     this.playerController = new PlayerController(this.sceneManager, this.physicsManager);
@@ -1155,9 +1156,12 @@ export class GameEngine {
     } else if (this._nearbyLoot) {
       const autoEligible =
         this.quality.settings.autoLoot &&
-        (this._nearbyLoot.type === LootType.AMMO ||
+        ((this._nearbyLoot.type === LootType.AMMO &&
+          player.slots.some((s) => s && isAmmoCompatible(this._nearbyLoot.itemId, s.id))) ||
           (this._nearbyLoot.type === LootType.MEDKIT && player.medkits < 2) ||
+          (this._nearbyLoot.type === LootType.BANDAGE && player.bandages < 3) ||
           (this._nearbyLoot.type === LootType.SHIELD && player.shields < 2) ||
+          (this._nearbyLoot.type === LootType.ENERGY && player.energyDrinks < 2) ||
           (this._nearbyLoot.type === LootType.WEAPON && !player.slots[1]));
 
       if (autoEligible || interactPressed) {
@@ -1167,7 +1171,7 @@ export class GameEngine {
 
     const weapon = player.activeWeapon;
     if (!weapon) return;
-    const def = WeaponDefs[weapon.id];
+    const def = getEffectiveWeaponStats(weapon);
 
     const trigger = def.automatic
       ? this.inputManager.fireHeld
@@ -1204,7 +1208,12 @@ export class GameEngine {
     if (picked) {
       const accepted = this.playerController.collectPickup(picked, this.audioManager);
       if (!accepted) {
-        this.lootManager.spawnPickup(picked.type, picked.x, picked.z, picked.weaponId, picked.y);
+        this.lootManager.spawnPickup(picked.type, picked.x, picked.z, picked.weaponId, picked.y, {
+          itemId: picked.itemId,
+          rarity: picked.rarity,
+        });
+      } else {
+        this.uiManager.addKillFeed('LOOT', picked.label, picked.rarity || 'PICKED');
       }
     }
   }
@@ -1911,7 +1920,7 @@ export class GameEngine {
       }
 
       const activeDef = this.playerController.activeWeapon
-        ? WeaponDefs[this.playerController.activeWeapon.id]
+        ? getEffectiveWeaponStats(this.playerController.activeWeapon)
         : null;
       const targetFov =
         this.playerController.inVehicle

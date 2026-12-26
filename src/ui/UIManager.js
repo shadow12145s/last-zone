@@ -5,6 +5,12 @@ import { ISLAND_CONFIG, MAP_DEFS, getRoadFactor, getTerrainHeight } from '../wor
 import { MinimapRenderer } from './MinimapRenderer.js';
 import { HudCustomizer } from './HudCustomizer.js';
 import { HudAutoLayout } from './HudAutoLayout.js';
+import {
+  getRarityCss,
+  getLootDisplayInfo,
+  getLootIconSvg,
+  ATTACHMENT_DEFS,
+} from '../world/LootDefs.js';
 
 function getWeaponSvg(weaponId) {
   switch (weaponId) {
@@ -1156,9 +1162,10 @@ export class UIManager {
   renderBackpack(player, nearbyPickups = []) {
     if (!player || !this.elements.backpackDrawer || this.elements.backpackDrawer.classList.contains('hidden')) return;
 
-    const wKey = player.slots.map((w, i) => (w ? `${i}:${w.id}:${w.mag}:${w.reserve}:${player.activeSlot === i}` : `${i}:_`)).join('|');
+    const wKey = player.slots.map((w, i) => (w ? `${i}:${w.id}:${w.mag}:${w.reserve}:${JSON.stringify(w.attachments || {})}:${player.activeSlot === i}` : `${i}:_`)).join('|');
     const gKey = nearbyPickups.map((it) => it.id).join(',');
-    const bpKey = `${wKey}#${player.medkits},${player.shields}#${gKey}`;
+    const eqKey = `${player.helmetLevel}:${player.armorLevel}:${player.backpackLevel}:${player.bandages}:${player.energyDrinks}`;
+    const bpKey = `${wKey}#${player.medkits},${player.shields}#${eqKey}#${gKey}`;
     if (bpKey === this._lastBackpackKey) return;
     this._lastBackpackKey = bpKey;
 
@@ -1172,10 +1179,14 @@ export class UIManager {
           card.innerHTML = `<strong>SLOT ${i + 1}: EMPTY</strong><small>Pick up a weapon from ground loot</small>`;
         } else {
           const def = WeaponDefs[w.id];
+          const attNames = Object.values(w.attachments || {})
+            .map((id) => ATTACHMENT_DEFS[id]?.label || id)
+            .join(' • ');
           card.innerHTML = `
             <strong>${def.name} ${player.activeSlot === i ? '(EQUIPPED)' : ''}</strong>
             <div class="pubg-w-icon">${getWeaponSvg(def.id)}</div>
             <small>Ammo: ${w.mag} / ${w.reserve} • DMG ${def.damage}</small>
+            ${attNames ? `<small style="color:#38bdf8">${attNames}</small>` : ''}
             <div class="pubg-bp-item-actions">
               <button class="btn btn-secondary btn-sm bp-eq" type="button">EQUIP</button>
               <button class="btn br-btn-red btn-sm bp-drop" type="button">DROP</button>
@@ -1196,9 +1207,16 @@ export class UIManager {
 
     if (this.elements.bpSuppliesList) {
       this.elements.bpSuppliesList.innerHTML = '';
+      const eqInfo = document.createElement('div');
+      eqInfo.className = 'pubg-bp-item';
+      eqInfo.innerHTML = `<strong>GEAR: HLM Lv.${player.helmetLevel || 0} • VEST Lv.${player.armorLevel || 0} • BAG Lv.${player.backpackLevel || 0}</strong><small>Consumable Cap: ${player.getMaxConsumableCap?.() ?? 4}</small>`;
+      this.elements.bpSuppliesList.appendChild(eqInfo);
+
       const supplies = [
         { label: `MEDKIT (+50 HP) × ${player.medkits}`, can: player.medkits > 0, fn: () => this._handlers.onUseMedkit?.() },
+        { label: `BANDAGE (+20 HP) × ${player.bandages ?? 0}`, can: (player.bandages ?? 0) > 0, fn: () => player.startHeal?.('BANDAGE') },
         { label: `SHIELD CELL (+50) × ${player.shields}`, can: player.shields > 0, fn: () => this._handlers.onUseShield?.() },
+        { label: `ENERGY (+15 HP/+25 SHD) × ${player.energyDrinks ?? 0}`, can: (player.energyDrinks ?? 0) > 0, fn: () => player.startHeal?.('ENERGY') },
       ];
       for (const s of supplies) {
         const card = document.createElement('div');
@@ -1218,9 +1236,12 @@ export class UIManager {
         this.elements.bpGroundList.innerHTML = '<div class="pubg-bp-empty">No loot nearby</div>';
       } else {
         for (const it of nearbyPickups) {
+          const info = getLootDisplayInfo(it);
+          const color = getRarityCss(info.rarity);
           const card = document.createElement('div');
           card.className = 'pubg-bp-item';
-          card.innerHTML = `<strong>${it.label}</strong><button class="btn btn-secondary btn-sm" type="button">PICK UP</button>`;
+          card.style.borderLeft = `3px solid ${color}`;
+          card.innerHTML = `<strong style="display:flex;align-items:center;gap:6px">${getLootIconSvg(info.icon)} ${info.label}</strong><small style="color:${color}">${info.rarity}${info.detail ? ` • ${info.detail}` : ''}</small><button class="btn btn-secondary btn-sm" type="button">PICK UP</button>`;
           card.querySelector('button')?.addEventListener('click', () => {
             this._handlers.onUiClick?.();
             this._handlers.onPickupItemById?.(it.id);
@@ -1246,10 +1267,13 @@ export class UIManager {
     el.classList.remove('hidden');
     el.innerHTML = '';
     nearbyPickups.slice(0, 4).forEach((item, idx) => {
+      const info = getLootDisplayInfo(item);
+      const color = getRarityCss(info.rarity);
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'pubg-pickup-row';
-      row.innerHTML = `<span>${item.label}</span>${idx === 0 ? '<span class="pubg-pickup-key">E</span>' : ''}`;
+      row.style.borderLeft = `3px solid ${color}`;
+      row.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px"><span style="color:${color}">${getLootIconSvg(info.icon)}</span><span>${info.label}${info.detail ? ` <small style="opacity:.75">${info.detail}</small>` : ''}</span></span>${idx === 0 ? '<span class="pubg-pickup-key">E</span>' : ''}`;
       row.addEventListener('click', () => {
         this._handlers.onUiClick?.();
         this._handlers.onPickupItemById?.(item.id);

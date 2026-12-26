@@ -3,6 +3,16 @@ import { ISLAND_CONFIG, getTerrainHeight } from '../world/TerrainNoise.js';
 import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
 import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 import { LootType } from '../world/LootManager.js';
+import {
+  AMMO_DEFS,
+  EQUIPMENT_DEFS,
+  ATTACHMENT_DEFS,
+  HELMET_REDUCTION,
+  ARMOR_REDUCTION,
+  BACKPACK_CAPS,
+  isAmmoCompatible,
+  getEffectiveWeaponStats,
+} from '../world/LootDefs.js';
 import { CharacterSkins } from '../core/ProfileStore.js';
 import { getMaterialLibrary, createContactShadowMesh } from '../engine/MaterialLibrary.js';
 
@@ -44,7 +54,12 @@ export class PlayerController {
     this.shield = 0;
     this.maxShield = 100;
     this.medkits = 1;
+    this.bandages = 2;
     this.shields = 1;
+    this.energyDrinks = 1;
+    this.helmetLevel = 0;
+    this.armorLevel = 0;
+    this.backpackLevel = 0;
     this.grenades = 3;
     this.slots = [createWeaponInstance('SMG'), null];
     this.activeSlot = 0;
@@ -117,7 +132,12 @@ export class PlayerController {
     this.health = 100;
     this.shield = 0;
     this.medkits = 1;
+    this.bandages = 2;
     this.shields = 1;
+    this.energyDrinks = 1;
+    this.helmetLevel = 0;
+    this.armorLevel = 0;
+    this.backpackLevel = 0;
     this.grenades = 3;
     this.slots = [createWeaponInstance('SMG'), null];
     this.activeSlot = 0;
@@ -409,12 +429,16 @@ export class PlayerController {
   startReload() {
     const w = this.activeWeapon;
     if (!w || this.reloadTimer > 0 || !this.alive || this.isDeploying) return false;
-    const def = WeaponDefs[w.id];
+    const def = getEffectiveWeaponStats(w);
     if (w.mag >= def.magSize || w.reserve <= 0) return false;
     this.reloadTimer = def.reloadTime;
     this.healingType = null;
     this.healTimer = 0;
     return true;
+  }
+
+  getMaxConsumableCap() {
+    return BACKPACK_CAPS[this.backpackLevel] ?? 4;
   }
 
   startHeal(type) {
@@ -426,10 +450,24 @@ export class PlayerController {
       this.reloadTimer = 0;
       return true;
     }
+    if (type === 'BANDAGE') {
+      if (this.bandages <= 0 || this.health >= this.maxHealth) return false;
+      this.healingType = 'BANDAGE';
+      this.healTimer = 1.0;
+      this.reloadTimer = 0;
+      return true;
+    }
     if (type === 'SHIELD') {
       if (this.shields <= 0 || this.shield >= this.maxShield) return false;
       this.healingType = 'SHIELD';
       this.healTimer = 1.4;
+      this.reloadTimer = 0;
+      return true;
+    }
+    if (type === 'ENERGY') {
+      if (this.energyDrinks <= 0 || (this.health >= this.maxHealth && this.shield >= this.maxShield)) return false;
+      this.healingType = 'ENERGY';
+      this.healTimer = 1.0;
       this.reloadTimer = 0;
       return true;
     }
@@ -438,26 +476,81 @@ export class PlayerController {
 
   collectPickup(item, audioManager) {
     if (!item) return false;
+    const cap = this.getMaxConsumableCap();
 
     if (item.type === LootType.MEDKIT) {
-      if (this.medkits >= 4) return false;
+      if (this.medkits >= cap) return false;
       this.medkits += 1;
       audioManager?.playPickup();
       return true;
     }
 
+    if (item.type === LootType.BANDAGE) {
+      if (this.bandages >= cap + 2) return false;
+      this.bandages += 1;
+      audioManager?.playPickup();
+      return true;
+    }
+
     if (item.type === LootType.SHIELD) {
-      if (this.shields >= 4) return false;
+      if (this.shields >= cap) return false;
       this.shields += 1;
+      audioManager?.playPickup();
+      return true;
+    }
+
+    if (item.type === LootType.ENERGY) {
+      if (this.energyDrinks >= cap) return false;
+      this.energyDrinks += 1;
+      audioManager?.playPickup();
+      return true;
+    }
+
+    if (item.type === LootType.HELMET) {
+      const def = EQUIPMENT_DEFS[item.itemId];
+      if (!def || def.level <= this.helmetLevel) return false;
+      this.helmetLevel = def.level;
+      audioManager?.playPickup();
+      return true;
+    }
+
+    if (item.type === LootType.ARMOR) {
+      const def = EQUIPMENT_DEFS[item.itemId];
+      if (!def || def.level <= this.armorLevel) return false;
+      this.armorLevel = def.level;
+      this.shield = Math.min(this.maxShield, Math.max(this.shield, def.shieldBonus || 0));
+      audioManager?.playPickup();
+      return true;
+    }
+
+    if (item.type === LootType.BACKPACK) {
+      const def = EQUIPMENT_DEFS[item.itemId];
+      if (!def || def.level <= this.backpackLevel) return false;
+      this.backpackLevel = def.level;
+      audioManager?.playPickup();
+      return true;
+    }
+
+    if (item.type === LootType.ATTACHMENT) {
+      const def = ATTACHMENT_DEFS[item.itemId];
+      const w = this.activeWeapon || this.slots[0] || this.slots[1];
+      if (!def || !w) return false;
+      if (!w.attachments) w.attachments = {};
+      const curId = w.attachments[def.slot];
+      const curDef = curId ? ATTACHMENT_DEFS[curId] : null;
+      if (curDef && curDef.tier >= def.tier) return false;
+      w.attachments[def.slot] = def.id;
       audioManager?.playPickup();
       return true;
     }
 
     if (item.type === LootType.AMMO) {
       let added = false;
+      const ammoDef = AMMO_DEFS[item.itemId] || AMMO_DEFS.ANY;
       for (const s of this.slots) {
-        if (s) {
-          s.reserve += WeaponDefs[s.id].magSize * 2;
+        if (s && isAmmoCompatible(item.itemId, s.id)) {
+          const bonus = ammoDef.amount > 0 ? ammoDef.amount : WeaponDefs[s.id].magSize * 2;
+          s.reserve += bonus;
           added = true;
         }
       }
@@ -467,7 +560,6 @@ export class PlayerController {
 
     if (item.type === LootType.WEAPON) {
       const fresh = createWeaponInstance(item.weaponId);
-      // If we already carry this weapon, add ammo instead of wasting slot
       const existingIdx = this.slots.findIndex((s) => s && s.id === fresh.id);
       if (existingIdx !== -1) {
         this.slots[existingIdx].reserve += WeaponDefs[fresh.id].magSize;
@@ -493,9 +585,12 @@ export class PlayerController {
     return false;
   }
 
-  takeDamage(amount) {
+  takeDamage(amount, isHeadshot = false) {
     if (!this.alive) return { hit: false, shieldBroken: false, eliminated: false };
-    let remaining = amount;
+    const reduction = isHeadshot
+      ? (HELMET_REDUCTION[this.helmetLevel] ?? 0)
+      : (ARMOR_REDUCTION[this.armorLevel] ?? 0);
+    let remaining = Math.max(1, Math.round(amount * (1 - reduction)));
     let shieldBroken = false;
 
     if (this.shield > 0) {
@@ -538,7 +633,7 @@ export class PlayerController {
       if (this.reloadTimer <= 0 && this.activeWeapon) {
         this.reloadTimer = 0;
         const w = this.activeWeapon;
-        const def = WeaponDefs[w.id];
+        const def = getEffectiveWeaponStats(w);
         const needed = def.magSize - w.mag;
         const load = Math.min(needed, w.reserve);
         w.mag += load;
@@ -553,9 +648,16 @@ export class PlayerController {
         if (this.healingType === 'MEDKIT' && this.medkits > 0) {
           this.medkits -= 1;
           this.health = Math.min(this.maxHealth, this.health + 50);
+        } else if (this.healingType === 'BANDAGE' && this.bandages > 0) {
+          this.bandages -= 1;
+          this.health = Math.min(this.maxHealth, this.health + 20);
         } else if (this.healingType === 'SHIELD' && this.shields > 0) {
           this.shields -= 1;
           this.shield = Math.min(this.maxShield, this.shield + 50);
+        } else if (this.healingType === 'ENERGY' && this.energyDrinks > 0) {
+          this.energyDrinks -= 1;
+          this.health = Math.min(this.maxHealth, this.health + 15);
+          this.shield = Math.min(this.maxShield, this.shield + 25);
         }
         this.healingType = null;
         this.healTimer = 0;
