@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getTerrainHeight } from '../world/TerrainNoise.js';
 import { getMapPOIs } from '../world/MapPOIs.js';
 import { WeaponDefs, WEAPON_IDS, createWeaponInstance } from '../weapons/WeaponDefs.js';
+import { NavGrid } from './NavGrid.js';
 import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 import { getMaterialLibrary, createContactShadowMesh } from '../engine/MaterialLibrary.js';
 import {
@@ -115,6 +116,8 @@ export class BotController {
     this._stuckTimer = 0;
     this._avoidTimer = 0;
     this._avoidBias = 0;
+    this._navPath = null;
+    this._navCooldown = 0;
     this._lastCheckPos = new THREE.Vector3();
     this._targetPos = new THREE.Vector3();
     this._lastKnownEnemyPos = new THREE.Vector3();
@@ -612,18 +615,43 @@ export class BotController {
       }
     } else {
       // Navigation states: PATROL, EXPLORE, SEARCH, LOOT, FOLLOW_ZONE
-      const tx = this._targetPos.x - this.position.x;
-      const tz = this._targetPos.z - this.position.z;
+      if (this._navCooldown > 0) this._navCooldown -= dt;
+      let goalX = this._targetPos.x;
+      let goalZ = this._targetPos.z;
+      if (this._navPath && this._navPath.length > 0) {
+        const wp = this._navPath[0];
+        if (Math.hypot(wp.x - this.position.x, wp.z - this.position.z) < 1.6) {
+          this._navPath.shift();
+        }
+        if (this._navPath.length > 0) {
+          goalX = this._navPath[0].x;
+          goalZ = this._navPath[0].z;
+        } else {
+          this._navPath = null;
+        }
+      }
+
+      const tx = goalX - this.position.x;
+      const tz = goalZ - this.position.z;
       const dist = Math.hypot(tx, tz);
       if (dist > 1.8) {
         moveX = tx / dist;
         moveZ = tz / dist;
 
-        // Lightweight whisker obstacle steering every 0.2s
+        // Lightweight whisker obstacle steering every 0.2s; trigger local A* only when blocked
         this._avoidTimer -= dt;
         if (this._avoidTimer <= 0) {
           this._avoidTimer = 0.2;
           this._avoidBias = this._computeAvoidanceBias(moveX, moveZ);
+          if (this._avoidBias !== 0 && !this._navPath && this._navCooldown <= 0) {
+            this._navPath = NavGrid.findLocalPath(
+              this.physicsManager,
+              this.position,
+              this._targetPos,
+              this._collider
+            );
+            this._navCooldown = 1.6;
+          }
         }
         if (this._avoidBias !== 0) {
           const sx = -moveZ * this._avoidBias;
