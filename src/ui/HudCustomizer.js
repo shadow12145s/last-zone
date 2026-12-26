@@ -77,7 +77,7 @@ export class HudCustomizer {
       e.stopPropagation();
       this.positions = {};
       this.applyAll();
-      if (this.labelEl) this.labelEl.textContent = 'RESET TO DEFAULT';
+      if (this.labelEl) this.labelEl.textContent = 'AUTO-FITTED TO RATIO';
     });
     this._listen(this.btnDone, 'click', (e) => {
       e.stopPropagation();
@@ -186,8 +186,18 @@ export class HudCustomizer {
       el.style.scale = '';
       return;
     }
-    el.style.translate = `${cfg.x || 0}px ${cfg.y || 0}px`;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+    const maxX = Math.round(vw * 0.38);
+    const maxY = Math.round(vh * 0.36);
+    const cx = Math.max(-maxX, Math.min(maxX, cfg.x || 0));
+    const cy = Math.max(-maxY, Math.min(maxY, cfg.y || 0));
+    el.style.translate = `${cx}px ${cy}px`;
     el.style.scale = cfg.scale && cfg.scale !== 1 ? String(cfg.scale) : '';
+  }
+
+  reclampAll() {
+    this.applyAll();
   }
 
   applyAll(positions = null) {

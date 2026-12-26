@@ -4,6 +4,7 @@ import { WeaponDefs } from '../weapons/WeaponDefs.js';
 import { ISLAND_CONFIG, MAP_DEFS, getRoadFactor, getTerrainHeight } from '../world/TerrainNoise.js';
 import { MinimapRenderer } from './MinimapRenderer.js';
 import { HudCustomizer } from './HudCustomizer.js';
+import { HudAutoLayout } from './HudAutoLayout.js';
 
 function getWeaponSvg(weaponId) {
   switch (weaponId) {
@@ -253,6 +254,7 @@ export class UIManager {
       btnHudScaleDown: document.getElementById('btn-hud-scale-down'),
       btnHudScaleUp: document.getElementById('btn-hud-scale-up'),
       hudEditOpacity: document.getElementById('hud-edit-opacity'),
+      hudRatioBadge: document.getElementById('hud-ratio-badge'),
       btnHudEditReset: document.getElementById('btn-hud-edit-reset'),
       btnHudEditDone: document.getElementById('btn-hud-edit-done'),
       btnPauseSettings: document.getElementById('btn-pause-settings'),
@@ -312,6 +314,11 @@ export class UIManager {
       }
     );
     this.hudCustomizer.init(quality.settings?.hudCustomPositions || {});
+    this.hudAutoLayout = new HudAutoLayout(this.elements.hud, {
+      badgeEl: this.elements.hudRatioBadge,
+      onLayoutChange: () => this.hudCustomizer?.reclampAll(),
+    });
+    this.hudAutoLayout.start();
     this._bakeMatchmakingRadarMap();
     this._mmSearchStartedAt = 0;
     this._lastHudUpdate = 0;
