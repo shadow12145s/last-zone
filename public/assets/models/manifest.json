@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "note": "Drop CC0 GLB models here and populate URLs (e.g. ./assets/models/operator.glb). Empty entries automatically use the built-in procedural meshes.",
+  "characters": {
+    "operator": "",
+    "bot": ""
+  },
+  "weapons": {
+    "AR": "",
+    "SMG": "",
+    "SHOTGUN": "",
+    "SNIPER": "",
+    "PISTOL": "",
+    "LMG": "",
+    "BURST": ""
+  },
+  "vehicles": {
+    "CAR": "",
+    "JEEP": "",
+    "DESERT": "",
+    "MILITARY": "",
+    "MOTORCYCLE": "",
+    "TRUCK": ""
+  }
+}
