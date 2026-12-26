@@ -35,12 +35,15 @@ export class CombatEffectsManager {
     this._rings = [];
     this._root.clear();
 
-    const tracerGeo = new THREE.CylinderGeometry(0.022, 0.022, 1, 4);
+    const tracerGeo = new THREE.CylinderGeometry(0.026, 0.026, 1, 4);
     const tracerMat = new THREE.MeshBasicMaterial({
       color: 0xffd27d,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
+    this._sharedGeos = [tracerGeo];
 
     for (let i = 0; i < MAX_TRACERS; i += 1) {
       const mat = tracerMat.clone();
@@ -51,12 +54,15 @@ export class CombatEffectsManager {
     }
     tracerMat.dispose();
 
-    const flashGeo = new THREE.OctahedronGeometry(0.18, 0);
+    const flashGeo = new THREE.OctahedronGeometry(0.2, 0);
     const flashMat = new THREE.MeshBasicMaterial({
       color: 0xffdf7e,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
+    this._sharedGeos.push(flashGeo);
     this._muzzleFlash = new THREE.Mesh(flashGeo, flashMat);
     this._muzzleFlash.visible = false;
     this._muzzleLight = new THREE.PointLight(0xffb84d, 4.5, 9, 1.8);
@@ -66,6 +72,7 @@ export class CombatEffectsManager {
     // Pooled expanding impact shockwave rings (non-allocating VFX layer)
     const ringGeo = new THREE.RingGeometry(0.18, 0.34, 20);
     ringGeo.rotateX(-Math.PI * 0.5);
+    this._sharedGeos.push(ringGeo);
     for (let i = 0; i < 12; i += 1) {
       const rMat = new THREE.MeshBasicMaterial({
         color: 0xfde047,
@@ -177,8 +184,18 @@ export class CombatEffectsManager {
 
   dispose() {
     this.particles.dispose();
+    for (const t of this._tracers) t.mesh?.material?.dispose?.();
+    for (const r of this._rings) r.mesh?.material?.dispose?.();
+    this._muzzleFlash?.material?.dispose?.();
+    if (this._sharedGeos) {
+      for (const g of this._sharedGeos) g?.dispose?.();
+      this._sharedGeos = [];
+    }
     this._tracers = [];
     this._rings = [];
+    this._muzzleFlash = null;
+    this._muzzleLight = null;
+    this._root.clear();
     if (this._root.parent) {
       this._root.parent.remove(this._root);
     }

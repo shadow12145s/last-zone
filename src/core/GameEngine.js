@@ -38,7 +38,7 @@ import { UIManager } from '../ui/UIManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { MultiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
-import { setActiveMap, getActiveMapId, getRoadFactor } from '../world/TerrainNoise.js';
+import { setActiveMap, getActiveMapId, getRoadFactor, getTerrainHeight } from '../world/TerrainNoise.js';
 import { getMapPOIs } from '../world/MapPOIs.js';
 import { PerfMonitor } from '../utils/PerfMonitor.js';
 
@@ -767,6 +767,9 @@ export class GameEngine {
     this._spectating = false;
     this._spectateIndex = 0;
     this._spectateAngle = 0;
+    this._burstQueue = 0;
+    this._burstTimer = 0;
+    this._burstWeaponId = null;
     this.uiManager?.hideAllResultsSpectator?.();
     this.audioManager?.stopVehicleEngine?.();
     this.audioManager?.setIndoorAcoustics?.(false);
@@ -1172,6 +1175,17 @@ export class GameEngine {
         Boolean(this.inputManager.handbrake),
         Math.abs(this.inputManager.moveY || 0) > 0.1
       );
+      // Tire dust plumes behind moving vehicles (uses existing pooled GPU particle buffer)
+      const vSpeed = activeVehicle.speedKmh ?? Math.abs(activeVehicle.speed || 0) * 3.6;
+      if (vSpeed > 18 && Math.random() < Math.min(0.85, vSpeed / 75)) {
+        const rearX = activeVehicle.position.x + Math.sin(activeVehicle.yaw) * 2.1;
+        const rearZ = activeVehicle.position.z + Math.cos(activeVehicle.yaw) * 2.1;
+        this.effectsManager?.particles?.emitFootDust(
+          { x: rearX, y: activeVehicle.position.y + 0.12, z: rearZ },
+          Math.min(1.6, vSpeed / 52),
+          getActiveMapId() === 'REDROCK_CANYON'
+        );
+      }
       this.playerController.teleport(
         activeVehicle.position.x,
         activeVehicle.position.y + 0.55,
@@ -1212,9 +1226,11 @@ export class GameEngine {
             ? 'concrete'
             : (getActiveMapId() === 'REDROCK_CANYON' ? 'dirt' : 'grass');
 
-      // Landing thud after airborne drop
+      // Landing thud + subtle physical camera dip after airborne drop
       if (!wasGrounded && this.playerController.isGrounded && prevVelY < -4.2) {
-        this.audioManager.playLanding(Math.abs(prevVelY), surface);
+        const impact = Math.abs(prevVelY);
+        this.audioManager.playLanding(impact, surface);
+        this.cameraManager?.applyRecoil?.(-Math.min(0.045, impact * 0.0022));
       }
 
       // Surface-aware, crouch-quieted footsteps
@@ -2293,11 +2309,10 @@ export class GameEngine {
         const target = list[this._spectateIndex % list.length];
         this._spectateAngle = (this._spectateAngle || 0) + dt * 0.35;
         const p = target.position;
-        this.cameraManager.camera.position.set(
-          p.x + Math.sin(this._spectateAngle) * 7.5,
-          p.y + 4.2,
-          p.z + Math.cos(this._spectateAngle) * 7.5
-        );
+        const cx = p.x + Math.sin(this._spectateAngle) * 7.5;
+        const cz = p.z + Math.cos(this._spectateAngle) * 7.5;
+        const cy = Math.max(p.y + 4.2, getTerrainHeight(cx, cz) + 2.5);
+        this.cameraManager.camera.position.set(cx, cy, cz);
         this.cameraManager.camera.lookAt(p.x, p.y + 1.2, p.z);
         if (this.uiManager.elements.spectatorName) {
           this.uiManager.elements.spectatorName.textContent = target.name;

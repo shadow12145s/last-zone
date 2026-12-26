@@ -109,18 +109,22 @@ export function saveUserSettings(settings) {
  * Graphics and performance profile tuned for Android mobile and desktop browsers.
  */
 export function detectQualityProfile() {
+  const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+  const isMobileUA = /Android|iPhone|iPad|iPod|Mobile|WebView|wv/i.test(ua);
   const isTouchDevice =
     typeof window !== 'undefined' &&
-    ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    ('ontouchstart' in window || navigator.maxTouchPoints > 0 || isMobileUA);
   const isSmallScreen =
     typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 768;
 
-  const isMobile = isTouchDevice && isSmallScreen;
+  // Treat Android/iOS/WebView as mobile even when Desktop Mode is enabled to prevent VRAM OOM crashes.
+  const isMobile = isMobileUA || (isTouchDevice && isSmallScreen);
   const settings = loadUserSettings(isMobile);
   const preset = QualityPresets[settings.qualityPreset] || QualityPresets.MEDIUM;
 
   return {
     isMobile,
+    isMobileUA,
     isTouchDevice,
     ...preset,
     settings,

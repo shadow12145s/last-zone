@@ -292,8 +292,10 @@ export class WaterSystem {
     }
     this._reflectRT?.dispose?.();
     const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
+    // Use UnsignedByteType on mobile to halve planar reflection VRAM & avoid Android OOM kills
+    const rtType = isWebGL2 && !this.quality?.isMobile ? THREE.HalfFloatType : THREE.UnsignedByteType;
     this._reflectRT = new THREE.WebGLRenderTarget(this._reflectSize, this._reflectSize, {
-      type: isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      type: rtType,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       depthBuffer: true,

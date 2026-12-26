@@ -185,11 +185,20 @@ export class RendererManager {
     this.renderer.shadowMap.enabled = Boolean(quality.shadowsEnabled);
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
+    this._contextLost = false;
     this._onContextLost = (event) => {
       event.preventDefault();
+      this._contextLost = true;
       console.error('[RendererManager] WebGL context lost.');
     };
+    this._onContextRestored = () => {
+      this._contextLost = false;
+      this._disposeComposer();
+      this.resize();
+      console.info('[RendererManager] WebGL context restored.');
+    };
     this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
 
     this._boundResize = () => this.resize();
     window.addEventListener('resize', this._boundResize);
@@ -258,9 +267,12 @@ export class RendererManager {
       const h = Math.max(1, parent?.clientHeight || window.innerHeight);
       const isFull = this._postMode === 'FULL';
 
+      // Never allocate heavy 4x MSAA HDR targets on mobile/Android WebView (prevents OOM process kill)
+      const safeSamples =
+        isFull && !this.quality?.isMobile && this.renderer.capabilities.isWebGL2 ? 2 : 0;
       const hdrTarget = new THREE.WebGLRenderTarget(w, h, {
-        type: THREE.HalfFloatType,
-        samples: isFull && this.renderer.capabilities.isWebGL2 ? 4 : 0,
+        type: this.quality?.isMobile ? THREE.UnsignedByteType : THREE.HalfFloatType,
+        samples: safeSamples,
       });
       const composer = new EffectComposer(this.renderer, hdrTarget);
       const dpr = Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
@@ -386,6 +398,11 @@ export class RendererManager {
   }
 
   render(scene, camera) {
+    if (this._contextLost) return;
+    if (this.renderer.getContext?.()?.isContextLost?.()) {
+      this._contextLost = true;
+      return;
+    }
     const composer = this._ensureComposer(scene, camera);
     if (composer) {
       composer.render();
@@ -412,6 +429,7 @@ export class RendererManager {
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     this.canvas.removeEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored, false);
     for (const rt of this._envCache.values()) {
       rt?.dispose?.();
     }
