@@ -91,6 +91,40 @@ function buildRoughnessTexture(values, size, repeatX = 1, repeatY = 1) {
   return finalizeTexture(c, repeatX, repeatY, false);
 }
 
+/**
+ * Generates a linear grayscale crevice Ambient Occlusion map from a height array.
+ * Bound to UV channel 0 so standard Box/Plane geometries show subtle depth without extra UV2 baking.
+ */
+function buildAoTexture(heights, size, repeatX = 1, repeatY = 1, strength = 0.45) {
+  const c = makeCanvas(size, size);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const h = heights[y * size + x];
+      const hL = heights[y * size + ((x - 1 + size) % size)];
+      const hR = heights[y * size + ((x + 1) % size)];
+      const hU = heights[((y - 1 + size) % size) * size + x];
+      const hD = heights[((y + 1) % size) * size + x];
+      const avg = (hL + hR + hU + hD) * 0.25;
+      const cavity = Math.max(0, avg - h);
+      const ao = Math.max(0.45, Math.min(1.0, 1.0 - cavity * strength * 4.0));
+      const v = Math.round(ao * 255);
+      const idx = (y * size + x) * 4;
+      d[idx] = v;
+      d[idx + 1] = v;
+      d[idx + 2] = v;
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = finalizeTexture(c, repeatX, repeatY, false);
+  if (tex) tex.channel = 0;
+  return tex;
+}
+
 function hashNoise(x, y, seed = 1) {
   const s = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
   return s - Math.floor(s);
@@ -120,6 +154,7 @@ export function getConcreteMaps() {
     map,
     normalMap: buildNormalTexture(h, size, 1.8, 2, 2),
     roughnessMap: buildRoughnessTexture(r, size, 2, 2),
+    aoMap: buildAoTexture(h, size, 2, 2, 0.55),
   };
   _cache.set(key, bundle);
   return bundle;
@@ -149,6 +184,7 @@ export function getMetalPanelMaps() {
     map,
     normalMap: buildNormalTexture(h, size, 2.3, 2, 1),
     roughnessMap: buildRoughnessTexture(r, size, 2, 1),
+    aoMap: buildAoTexture(h, size, 2, 1, 0.5),
   };
   _cache.set(key, bundle);
   return bundle;
@@ -231,6 +267,7 @@ export function getArmorFabricMaps() {
     map,
     normalMap: buildNormalTexture(h, size, 1.4, 2, 2),
     roughnessMap: buildRoughnessTexture(r, size, 2, 2),
+    aoMap: buildAoTexture(h, size, 2, 2, 0.6),
   };
   _cache.set(key, bundle);
   return bundle;

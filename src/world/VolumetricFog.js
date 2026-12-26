@@ -33,8 +33,9 @@ export class VolumetricFog {
     this._baseFogDensity = this.quality?.fogDensity ?? 0.0032;
 
     const label = this.quality?.label || this.quality?.settings?.qualityPreset || 'MEDIUM';
-    const mistLayers = label === 'HIGH' ? 3 : label === 'MEDIUM' ? 2 : 1;
-    const shaftCount = label === 'HIGH' ? 7 : label === 'MEDIUM' ? 4 : 0;
+    const isMobile = Boolean(this.quality?.isMobile);
+    const mistLayers = label === 'ULTRA' ? (isMobile ? 3 : 4) : label === 'HIGH' ? 3 : label === 'MEDIUM' ? 2 : 1;
+    const shaftCount = label === 'ULTRA' ? (isMobile ? 5 : 8) : label === 'HIGH' ? (isMobile ? 4 : 7) : label === 'MEDIUM' ? 4 : 0;
 
     // 1. Height-layered drifting FBM coastal/canyon mist sheets
     const mistColor = new THREE.Color(isDesert ? 0xebba8d : 0xd3e8f6);
@@ -131,6 +132,7 @@ export class VolumetricFog {
         [-10, -178, 28, 124],
         [148, 108, 22, 108],
         [14, 176, 22, 104],
+        [-78, 124, 24, 110],
       ];
 
       for (let i = 0; i < shaftCount; i += 1) {

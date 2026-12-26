@@ -48,6 +48,9 @@ export class WaterSystem {
 
   _resolvePresetSettings() {
     const label = this.quality?.label || this.quality?.settings?.qualityPreset || 'MEDIUM';
+    if (label === 'ULTRA' && !this.quality?.isMobile) {
+      return { segments: 112, reflectSize: 768, planar: true };
+    }
     if (label === 'HIGH' && !this.quality?.isMobile) {
       return { segments: 96, reflectSize: 512, planar: true };
     }
@@ -55,6 +58,10 @@ export class WaterSystem {
       return { segments: 32, reflectSize: 0, planar: false };
     }
     return { segments: 64, reflectSize: 256, planar: true };
+  }
+
+  getPresetConfig() {
+    return this._resolvePresetSettings();
   }
 
   _buildDepthTexture() {

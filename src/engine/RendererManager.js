@@ -11,6 +11,8 @@ const COLOR_GRADE_PROFILES = Object.freeze({
     exposure: 1.06,
     contrast: 1.06,
     saturation: 1.11,
+    brightness: 1.0,
+    gamma: 1.0,
     lift: [0.97, 0.99, 1.03],   // cool crisp shadow tint
     gain: [1.03, 1.01, 0.97],   // warm sunlit highlights
     vignetteStrength: 0.18,
@@ -20,6 +22,8 @@ const COLOR_GRADE_PROFILES = Object.freeze({
     exposure: 1.04,
     contrast: 1.09,
     saturation: 1.13,
+    brightness: 1.01,
+    gamma: 0.99,
     lift: [0.95, 0.98, 1.04],   // subtle cool slate shadow separation
     gain: [1.08, 0.99, 0.91],   // golden-hour desert highlight warmth
     vignetteStrength: 0.22,
@@ -36,6 +40,8 @@ const COLOR_GRADE_VIGNETTE_SHADER = {
     tDiffuse: { value: null },
     uContrast: { value: 1.06 },
     uSaturation: { value: 1.11 },
+    uBrightness: { value: 1.0 },
+    uGamma: { value: 1.0 },
     uLift: { value: new THREE.Vector3(0.97, 0.99, 1.03) },
     uGain: { value: new THREE.Vector3(1.03, 1.01, 0.97) },
     uVignetteStrength: { value: 0.18 },
@@ -52,6 +58,8 @@ const COLOR_GRADE_VIGNETTE_SHADER = {
     uniform sampler2D tDiffuse;
     uniform float uContrast;
     uniform float uSaturation;
+    uniform float uBrightness;
+    uniform float uGamma;
     uniform vec3 uLift;
     uniform vec3 uGain;
     uniform float uVignetteStrength;
@@ -60,7 +68,7 @@ const COLOR_GRADE_VIGNETTE_SHADER = {
 
     void main() {
       vec4 tex = texture2D(tDiffuse, vUv);
-      vec3 col = max(tex.rgb, vec3(0.0));
+      vec3 col = max(tex.rgb, vec3(0.0)) * uBrightness;
 
       // Split-tone lift (shadows) and gain (highlights) in linear HDR space
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -70,6 +78,11 @@ const COLOR_GRADE_VIGNETTE_SHADER = {
 
       // Filmic pivot contrast (0.18 mid-gray pivot preserves HDR highlights)
       col = max(vec3(0.0), (col - 0.18) * uContrast + 0.18);
+
+      // Gentle gamma trim (1.0 = neutral)
+      if (abs(uGamma - 1.0) > 0.002) {
+        col = pow(max(col, vec3(0.0001)), vec3(1.0 / max(0.4, uGamma)));
+      }
 
       // Rec.709 saturation adjustment
       float newLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -213,11 +226,24 @@ export class RendererManager {
       const u = this._gradePass.uniforms;
       u.uContrast.value = profile.contrast;
       u.uSaturation.value = profile.saturation;
+      u.uBrightness.value = profile.brightness ?? 1.0;
+      u.uGamma.value = profile.gamma ?? 1.0;
       u.uLift.value.set(...profile.lift);
       u.uGain.value.set(...profile.gain);
       u.uVignetteStrength.value = profile.vignetteStrength;
       u.uVignetteSize.value = profile.vignetteSize;
     }
+  }
+
+  setColorGradingOverrides(opts = {}) {
+    if (Number.isFinite(opts.exposure)) this.renderer.toneMappingExposure = opts.exposure;
+    const u = this._gradePass?.uniforms;
+    if (!u) return;
+    if (Number.isFinite(opts.contrast)) u.uContrast.value = opts.contrast;
+    if (Number.isFinite(opts.saturation)) u.uSaturation.value = opts.saturation;
+    if (Number.isFinite(opts.brightness)) u.uBrightness.value = opts.brightness;
+    if (Number.isFinite(opts.gamma)) u.uGamma.value = opts.gamma;
+    if (Number.isFinite(opts.vignetteStrength)) u.uVignetteStrength.value = opts.vignetteStrength;
   }
 
   _ensureComposer(scene, camera) {
