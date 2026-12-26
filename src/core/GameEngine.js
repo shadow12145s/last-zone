@@ -1715,10 +1715,18 @@ export class GameEngine {
       this.effectsManager.spawnTracer(this._botFireStart, this._botFireEnd);
 
       if (hit.collider.handle === this.playerController.colliderHandle) {
-        const res = this.playerController.takeDamage(def.damage * 0.36);
+        const res = this.playerController.takeDamage(
+          def.damage * 0.36,
+          false,
+          null,
+          hit.timeOfImpact,
+          def.range || 160
+        );
         this.effectsManager.spawnImpact(this._botFireEnd, 0xef4444, 4);
         this.uiManager.triggerDamageFlash();
         if (res.shieldBroken) this.audioManager.playShieldBreak();
+        if (res.armorBroken) this.uiManager.addKillFeed('GEAR', 'BODY ARMOR BROKEN', 'VEST');
+        if (res.helmetBroken) this.uiManager.addKillFeed('GEAR', 'HELMET BROKEN', 'HLM');
         if (res.eliminated) {
           this._finishMatch(false, this.botManager.getAliveCount() + 1);
         }

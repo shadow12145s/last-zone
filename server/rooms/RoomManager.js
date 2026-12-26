@@ -1,3 +1,9 @@
+import {
+  HIT_ZONES,
+  calculateDamage,
+  HitDeduplicator,
+} from '../../src/combat/DamageSystem.js';
+
 const MAX_PLAYERS = 8;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -343,8 +349,14 @@ export class RoomManager {
       p.alive = true;
       p.health = 100;
       p.shield = 0;
+      p.helmetLevel = 0;
+      p.helmetDurability = 0;
+      p.armorLevel = 0;
+      p.armorDurability = 0;
       p.kills = 0;
       p.damageDealt = 0;
+      if (!p._hitDedupe) p._hitDedupe = new HitDeduplicator(64);
+      else p._hitDedupe.clear();
     }
 
     this.broadcastRoom(room);
@@ -453,20 +465,51 @@ export class RoomManager {
       return;
     }
 
-    const baseDmg = WEAPON_DAMAGE[weaponId];
-    const dmg = Math.round(payload.isHeadshot ? baseDmg * 1.45 : baseDmg);
-    let rem = dmg;
-    let shieldBroken = false;
-    if (target.shield > 0) {
-      const absorbed = Math.min(target.shield, rem);
-      target.shield -= absorbed;
-      rem -= absorbed;
-      if (target.shield <= 0 && absorbed > 0) shieldBroken = true;
+    // Prevent duplicate damage events from the same shotId
+    if (payload.shotId) {
+      if (!shooter._hitDedupe) shooter._hitDedupe = new HitDeduplicator(64);
+      if (shooter._hitDedupe.hasOrAdd(String(payload.shotId))) return;
     }
-    target.health = Math.max(0, target.health - rem);
+
+    const baseDmg = WEAPON_DAMAGE[weaponId];
+    const dist =
+      payload.start && target.position
+        ? Math.hypot(
+            target.position.x - (payload.start.x || 0),
+            target.position.z - (payload.start.z || 0)
+          )
+        : 0;
+    const hitZone =
+      payload.hitZone === HIT_ZONES.HEAD || payload.isHeadshot
+        ? HIT_ZONES.HEAD
+        : payload.hitZone === HIT_ZONES.LIMB
+          ? HIT_ZONES.LIMB
+          : HIT_ZONES.BODY;
+
+    const dmgRes = calculateDamage({
+      baseDamage: baseDmg,
+      hitZone,
+      distance: dist,
+      maxRange: 185,
+      applyZoneMult: true,
+      helmetLevel: target.helmetLevel || 0,
+      helmetDurability: target.helmetDurability || 0,
+      armorLevel: target.armorLevel || 0,
+      armorDurability: target.armorDurability || 0,
+      shield: target.shield,
+      health: target.health,
+    });
+
+    const dmg = dmgRes.finalDamage;
+    target.health = dmgRes.nextHealth;
+    target.shield = dmgRes.nextShield;
+    target.helmetLevel = dmgRes.nextHelmetLevel;
+    target.helmetDurability = dmgRes.nextHelmetDurability;
+    target.armorLevel = dmgRes.nextArmorLevel;
+    target.armorDurability = dmgRes.nextArmorDurability;
     shooter.damageDealt += dmg;
 
-    const eliminated = target.health <= 0;
+    const eliminated = dmgRes.eliminated;
     if (eliminated) {
       target.alive = false;
       shooter.kills += 1;
@@ -478,12 +521,17 @@ export class RoomManager {
       targetId: target.playerId,
       targetName: target.username,
       weaponId,
+      hitZone,
       damage: dmg,
       targetHealth: target.health,
       targetShield: target.shield,
-      shieldBroken,
+      targetHelmetLevel: target.helmetLevel,
+      targetArmorLevel: target.armorLevel,
+      shieldBroken: dmgRes.shieldBroken,
+      helmetBroken: dmgRes.helmetBroken,
+      armorBroken: dmgRes.armorBroken,
       eliminated,
-      isHeadshot: Boolean(payload.isHeadshot),
+      isHeadshot: hitZone === HIT_ZONES.HEAD,
     });
 
     if (eliminated) {

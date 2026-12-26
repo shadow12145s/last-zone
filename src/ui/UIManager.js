@@ -1336,7 +1336,13 @@ export class UIManager {
       if (this.elements.barHealth) this.elements.barHealth.style.width = `${player.health}%`;
       if (this.elements.barShield) this.elements.barShield.style.width = `${player.shield}%`;
       if (this.elements.valHealth) this.elements.valHealth.textContent = String(Math.ceil(player.health));
-      if (this.elements.valShield) this.elements.valShield.textContent = String(Math.ceil(player.shield));
+      if (this.elements.valShield) {
+        const shd = Math.ceil(player.shield);
+        const hlv = player.helmetLevel || 0;
+        const alv = player.armorLevel || 0;
+        const gearTag = hlv || alv ? ` H${hlv}/V${alv}` : '';
+        this.elements.valShield.textContent = `${shd}${gearTag}`;
+      }
       this.elements.barHealth?.closest('.fn-bar-hp-row')?.classList.toggle(
         'low-hp',
         player.alive && player.health <= 30
@@ -1350,7 +1356,14 @@ export class UIManager {
       }
       if (this.elements.hudMedkits) this.elements.hudMedkits.textContent = String(player.medkits);
       if (this.elements.hudShields) this.elements.hudShields.textContent = String(player.shields);
-      if (this.elements.hudBagCount) this.elements.hudBagCount.textContent = String(player.medkits + player.shields);
+      if (this.elements.hudBagCount) {
+        this.elements.hudBagCount.textContent = String(
+          (player.medkits || 0) +
+            (player.bandages || 0) +
+            (player.shields || 0) +
+            (player.energyDrinks || 0)
+        );
+      }
 
       this.elements.deployBanner?.classList.toggle('hidden', !player.isDeploying);
 
@@ -1386,12 +1399,17 @@ export class UIManager {
       this.renderBackpack(player, nearbyPickups);
 
       if (player.healingType) {
-        const maxT = player.healingType === 'MEDKIT' ? 1.8 : 1.4;
-        const pct = Math.min(100, ((maxT - player.healTimer) / maxT) * 100);
+        const healMeta = {
+          MEDKIT: { time: 1.8, label: 'APPLYING MEDKIT...' },
+          BANDAGE: { time: 1.0, label: 'WRAPPING BANDAGE...' },
+          SHIELD: { time: 1.4, label: 'CHARGING SHIELD...' },
+          ENERGY: { time: 1.0, label: 'DRINKING ENERGY...' },
+        };
+        const meta = healMeta[player.healingType] || healMeta.MEDKIT;
+        const pct = Math.min(100, Math.max(0, ((meta.time - player.healTimer) / meta.time) * 100));
         this.elements.actionProgress?.classList.remove('hidden');
         if (this.elements.actionProgressLabel) {
-          this.elements.actionProgressLabel.textContent =
-            player.healingType === 'MEDKIT' ? 'APPLYING MEDKIT...' : 'CHARGING SHIELD...';
+          this.elements.actionProgressLabel.textContent = meta.label;
         }
         if (this.elements.actionProgressFill) {
           this.elements.actionProgressFill.style.width = `${pct}%`;

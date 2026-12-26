@@ -7,13 +7,17 @@ import {
   AMMO_DEFS,
   EQUIPMENT_DEFS,
   ATTACHMENT_DEFS,
-  HELMET_REDUCTION,
-  ARMOR_REDUCTION,
   BACKPACK_CAPS,
   WEAPON_AMMO_FAMILY,
   isAmmoCompatible,
   getEffectiveWeaponStats,
 } from '../world/LootDefs.js';
+import {
+  HIT_ZONES,
+  HELMET_MAX_DURABILITY,
+  ARMOR_MAX_DURABILITY,
+  calculateDamage,
+} from '../combat/DamageSystem.js';
 import { CharacterSkins } from '../core/ProfileStore.js';
 import { getMaterialLibrary, createContactShadowMesh } from '../engine/MaterialLibrary.js';
 
@@ -59,7 +63,11 @@ export class PlayerController {
     this.shields = 1;
     this.energyDrinks = 1;
     this.helmetLevel = 0;
+    this.helmetDurability = 0;
+    this.helmetMaxDurability = 0;
     this.armorLevel = 0;
+    this.armorDurability = 0;
+    this.armorMaxDurability = 0;
     this.backpackLevel = 0;
     this.grenades = 3;
     this.slots = [createWeaponInstance('SMG'), null];
@@ -137,7 +145,11 @@ export class PlayerController {
     this.shields = 1;
     this.energyDrinks = 1;
     this.helmetLevel = 0;
+    this.helmetDurability = 0;
+    this.helmetMaxDurability = 0;
     this.armorLevel = 0;
+    this.armorDurability = 0;
+    this.armorMaxDurability = 0;
     this.backpackLevel = 0;
     this.grenades = 3;
     this.slots = [createWeaponInstance('SMG'), null];
@@ -570,16 +582,30 @@ export class PlayerController {
 
     if (item.type === LootType.HELMET) {
       const def = EQUIPMENT_DEFS[item.itemId];
-      if (!def || def.level <= this.helmetLevel) return false;
+      if (!def) return false;
+      const maxDur = HELMET_MAX_DURABILITY[def.level] ?? 80;
+      const canRepair = def.level === this.helmetLevel && this.helmetDurability < maxDur;
+      if (def.level < this.helmetLevel || (def.level === this.helmetLevel && !canRepair)) {
+        return false;
+      }
       this.helmetLevel = def.level;
+      this.helmetMaxDurability = maxDur;
+      this.helmetDurability = maxDur;
       audioManager?.playPickup();
       return true;
     }
 
     if (item.type === LootType.ARMOR) {
       const def = EQUIPMENT_DEFS[item.itemId];
-      if (!def || def.level <= this.armorLevel) return false;
+      if (!def) return false;
+      const maxDur = ARMOR_MAX_DURABILITY[def.level] ?? 120;
+      const canRepair = def.level === this.armorLevel && this.armorDurability < maxDur;
+      if (def.level < this.armorLevel || (def.level === this.armorLevel && !canRepair)) {
+        return false;
+      }
       this.armorLevel = def.level;
+      this.armorMaxDurability = maxDur;
+      this.armorDurability = maxDur;
       this.shield = Math.min(this.maxShield, Math.max(this.shield, def.shieldBonus || 0));
       audioManager?.playPickup();
       return true;
@@ -647,30 +673,53 @@ export class PlayerController {
     return false;
   }
 
-  takeDamage(amount, isHeadshot = false) {
-    if (!this.alive) return { hit: false, shieldBroken: false, eliminated: false };
-    const reduction = isHeadshot
-      ? (HELMET_REDUCTION[this.helmetLevel] ?? 0)
-      : (ARMOR_REDUCTION[this.armorLevel] ?? 0);
-    let remaining = Math.max(1, Math.round(amount * (1 - reduction)));
-    let shieldBroken = false;
-
-    if (this.shield > 0) {
-      const absorbed = Math.min(this.shield, remaining);
-      this.shield -= absorbed;
-      remaining -= absorbed;
-      if (this.shield <= 0 && absorbed > 0) {
-        shieldBroken = true;
-      }
+  takeDamage(amount, isHeadshot = false, hitZone = null, distance = 0, maxRange = 160) {
+    if (!this.alive) {
+      return { hit: false, shieldBroken: false, helmetBroken: false, armorBroken: false, eliminated: false };
     }
+    const zone = hitZone || (isHeadshot ? HIT_ZONES.HEAD : HIT_ZONES.BODY);
+    const res = calculateDamage({
+      baseDamage: amount,
+      hitZone: zone,
+      distance,
+      maxRange,
+      applyZoneMult: false, // caller already passes weapon+zone scaled damage
+      helmetLevel: this.helmetLevel,
+      helmetDurability: this.helmetDurability,
+      armorLevel: this.armorLevel,
+      armorDurability: this.armorDurability,
+      shield: this.shield,
+      health: this.health,
+    });
 
-    this.health = Math.max(0, this.health - remaining);
-    if (this.health <= 0) {
+    this.health = res.nextHealth;
+    this.shield = res.nextShield;
+    this.helmetLevel = res.nextHelmetLevel;
+    this.helmetDurability = res.nextHelmetDurability;
+    if (this.helmetLevel === 0) this.helmetMaxDurability = 0;
+    this.armorLevel = res.nextArmorLevel;
+    this.armorDurability = res.nextArmorDurability;
+    if (this.armorLevel === 0) this.armorMaxDurability = 0;
+
+    if (res.eliminated) {
       this.alive = false;
+      this.healingType = null;
+      this.healTimer = 0;
+      this.reloadTimer = 0;
       this._root.visible = false;
-      return { hit: true, shieldBroken, eliminated: true };
     }
-    return { hit: true, shieldBroken, eliminated: false };
+
+    return {
+      hit: true,
+      damage: res.finalDamage,
+      hpDamage: res.hpDamage,
+      shieldAbsorbed: res.shieldAbsorbed,
+      shieldBroken: res.shieldBroken,
+      helmetBroken: res.helmetBroken,
+      armorBroken: res.armorBroken,
+      hitZone: res.hitZone,
+      eliminated: res.eliminated,
+    };
   }
 
   takeZoneDamage(amount) {
