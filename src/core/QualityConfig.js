@@ -37,6 +37,18 @@ export const QualityPresets = Object.freeze({
     postProcess: 'FULL',
     environmentIntensity: 1.0,
   },
+  ULTRA: {
+    label: 'ULTRA',
+    maxPixelRatio: 2.0,
+    shadowMapSize: 2048,
+    shadowsEnabled: true,
+    shadowFrustum: 66,
+    shadowRadius: 3.6,
+    fogDensity: 0.0026,
+    farClip: 980,
+    postProcess: 'FULL',
+    environmentIntensity: 1.05,
+  },
 });
 
 export function loadUserSettings(defaultIsMobile) {

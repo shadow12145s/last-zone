@@ -117,6 +117,8 @@ export class EnvironmentManager {
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
     terrainMesh.name = 'VeyronTerrain';
+    terrainMesh.updateMatrix();
+    terrainMesh.matrixAutoUpdate = false;
     this._root.add(terrainMesh);
 
     // Rapier Heightfield (column-major: index = col * (nrows + 1) + row)
@@ -160,11 +162,20 @@ export class EnvironmentManager {
 
     // Helper to add a box mesh + matching static Rapier cuboid collider
     const addBox = (parent, x, y, z, w, h, d, mat, yaw = 0) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      if (!this._compoundGeoCache) this._compoundGeoCache = new Map();
+      const key = `${w.toFixed(2)}_${h.toFixed(2)}_${d.toFixed(2)}`;
+      let geo = this._compoundGeoCache.get(key);
+      if (!geo) {
+        geo = new THREE.BoxGeometry(w, h, d);
+        this._compoundGeoCache.set(key, geo);
+      }
+      const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(x, y, z);
       mesh.rotation.y = yaw;
-      mesh.castShadow = true;
+      mesh.castShadow = h > 0.65 && w > 0.28 && d > 0.28;
       mesh.receiveShadow = true;
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
       parent.add(mesh);
 
       this.physicsManager.createStaticCuboid(x, y, z, w * 0.5, h * 0.5, d * 0.5, yaw);
@@ -766,6 +777,11 @@ export class EnvironmentManager {
   dispose() {
     this._expandedWorld?.dispose();
     this._expandedWorld = null;
+    if (this._compoundGeoCache) {
+      for (const geo of this._compoundGeoCache.values()) geo.dispose();
+      this._compoundGeoCache.clear();
+      this._compoundGeoCache = null;
+    }
     this._waterSystem?.dispose();
     this._waterSystem = null;
     this._waterMesh = null;

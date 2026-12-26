@@ -40,6 +40,7 @@ import { MultiplayerClient } from '../multiplayer/MultiplayerClient.js';
 import { WeaponDefs, createWeaponInstance } from '../weapons/WeaponDefs.js';
 import { setActiveMap, getActiveMapId, getRoadFactor } from '../world/TerrainNoise.js';
 import { getMapPOIs } from '../world/MapPOIs.js';
+import { PerfMonitor } from '../utils/PerfMonitor.js';
 
 const OFFLINE_TOTAL_PLAYERS = 8;
 
@@ -69,6 +70,7 @@ export class GameEngine {
       this.quality.settings.uiVolume ?? 0.8
     );
     this.netClient = new MultiplayerClient();
+    this.perfMonitor = new PerfMonitor();
 
     this.sceneManager = null;
     this.rendererManager = null;
@@ -2067,7 +2069,13 @@ export class GameEngine {
         this.cameraManager.applyLookDelta(look.touchX, look.touchY, true);
       }
 
-      this.physicsManager.step(dt);
+      if (this.perfMonitor?.visible) {
+        const tp0 = performance.now();
+        this.physicsManager.step(dt);
+        this.perfMonitor.recordPhysicsMs(performance.now() - tp0);
+      } else {
+        this.physicsManager.step(dt);
+      }
       this._handlePlayerCombat(dt);
 
       if (this.stateManager.is(GameState.PLAYING) && this.activeMode !== 'TRAINING_GROUND') {
@@ -2274,9 +2282,17 @@ export class GameEngine {
       this.cameraManager.camera
     );
     this.rendererManager.render(this.sceneManager.scene, this.cameraManager.camera);
+    this.perfMonitor?.update(
+      dt,
+      this.rendererManager,
+      this.physicsManager,
+      this.botManager?.getAliveCount?.() || 0
+    );
   }
 
   dispose() {
+    this.perfMonitor?.dispose();
+    this.perfMonitor = null;
     if (this._rafId !== null) {
       cancelAnimationFrame(this._rafId);
       this._rafId = null;

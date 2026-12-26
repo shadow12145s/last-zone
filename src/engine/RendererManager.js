@@ -368,6 +368,17 @@ export class RendererManager {
     }
   }
 
+  getRenderStats() {
+    const info = this.renderer?.info;
+    if (!info) return { calls: 0, triangles: 0, geometries: 0, textures: 0 };
+    return {
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+    };
+  }
+
   dispose() {
     this._disposeComposer();
     window.removeEventListener('resize', this._boundResize);

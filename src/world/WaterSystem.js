@@ -313,6 +313,19 @@ export class WaterSystem {
       return;
     }
 
+    // Throttle costly mirrored planar reflection pass (every 2nd frame desktop / 3rd frame mobile)
+    // unless camera moved/turned significantly — cuts 50-66% reflection GPU cost.
+    this._reflectFrame = (this._reflectFrame || 0) + 1;
+    const stride = this.quality?.isMobile ? 3 : 2;
+    const moved =
+      !this._lastRefCamPos ||
+      this._lastRefCamPos.distanceToSquared(this._camWorldPos) > 0.36;
+    if (!this._lastRefCamPos) this._lastRefCamPos = new THREE.Vector3();
+    if (!moved && this._reflectFrame % stride !== 0 && this._material.uniforms.uHasPlanar.value > 0.5) {
+      return;
+    }
+    this._lastRefCamPos.copy(this._camWorldPos);
+
     const rt = this._ensureReflectionTarget(renderer);
     if (!rt) {
       this._material.uniforms.uHasPlanar.value = 0;

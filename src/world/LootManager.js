@@ -313,13 +313,18 @@ export class LootManager {
   }
 
   update(elapsedTime, playerPos = null) {
+    const cullDistSq = 9025; // 95m visibility cull keeps distant loot from burning draw calls
     for (let i = 0; i < this._items.length; i += 1) {
       const item = this._items[i];
       if (!item.active) continue;
       if (playerPos) {
         const dx = item.x - playerPos.x;
         const dz = item.z - playerPos.z;
-        if (dx * dx + dz * dz > 7225) continue;
+        const inRange = dx * dx + dz * dz <= cullDistSq;
+        if (item.group.visible !== inRange) item.group.visible = inRange;
+        if (!inRange) continue;
+      } else if (!item.group.visible) {
+        item.group.visible = true;
       }
       item.itemMesh.rotation.y = elapsedTime * 1.8 + item.phase;
       item.itemMesh.position.y = 0.55 + Math.sin(elapsedTime * 2.6 + item.phase) * 0.1;

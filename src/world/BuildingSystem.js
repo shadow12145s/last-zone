@@ -116,8 +116,12 @@ export class BuildingSystem {
       const m = new THREE.Mesh(this._getBoxGeo(pw, ph, pd), mat);
       m.position.set(lx, ly, lz);
       if (rx !== 0) m.rotation.x = rx;
-      m.castShadow = castShadow && ph > 0.5 && pw > 0.25 && pd > 0.25;
+      // Indoor furniture under solid roofs never receives direct sunlight — skip shadow pass.
+      const isInteriorPart = target === interior;
+      m.castShadow = !isInteriorPart && castShadow && ph > 0.5 && pw > 0.25 && pd > 0.25;
       m.receiveShadow = true;
+      m.updateMatrix();
+      m.matrixAutoUpdate = false;
       target.add(m);
       if (collide) {
         const wx = cx + lx * cos + lz * sin;

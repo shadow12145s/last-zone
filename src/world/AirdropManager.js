@@ -52,18 +52,22 @@ function buildAircraftMesh() {
   return group;
 }
 
+let _sharedCrateBodyMat = null;
+
 function buildSupplyCrateMesh() {
   const mats = getMaterialLibrary();
   const root = new THREE.Group();
   root.name = 'AirdropSupplyCrate';
 
-  // Main armored blue/steel/hazard crate body
-  const crateMat = new THREE.MeshStandardMaterial({
-    color: 0x1d4ed8,
-    roughness: 0.42,
-    metalness: 0.48,
-  });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.25, 1.9), crateMat);
+  // Reuse single armored steel crate material across all drops
+  if (!_sharedCrateBodyMat) {
+    _sharedCrateBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4ed8,
+      roughness: 0.42,
+      metalness: 0.48,
+    });
+  }
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.25, 1.9), _sharedCrateBodyMat);
   base.position.y = 0.625;
   base.castShadow = true;
   base.receiveShadow = true;
