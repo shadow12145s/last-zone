@@ -1,15 +1,59 @@
 import * as THREE from 'three';
 
+export const MAP_THEMES = Object.freeze({
+  VEYRON_ISLAND: {
+    background: 0x82b6dc,
+    fogColor: 0xa2cae3,
+    hemiSky: 0xdff2ff,
+    hemiGround: 0x455e3d,
+    hemiIntensity: 0.88,
+    sunColor: 0xfff3dc,
+    sunIntensity: 2.55,
+    rimColor: 0x87c2ff,
+    rimIntensity: 0.58,
+    skyTop: 0x12488a,
+    skyHorizon: 0xc2e1f5,
+    skySunGlow: 0xffd79e,
+    skyBottom: 0x1f5373,
+    sunDir: [65, 95, 45],
+    envIntensity: 0.92,
+  },
+  REDROCK_CANYON: {
+    background: 0xd49164,
+    fogColor: 0xdca478,
+    hemiSky: 0xffe4bd,
+    hemiGround: 0x764329,
+    hemiIntensity: 0.92,
+    sunColor: 0xffcfa0,
+    sunIntensity: 2.75,
+    rimColor: 0x7fb4ff,
+    rimIntensity: 0.52,
+    skyTop: 0x223b68,
+    skyHorizon: 0xf4b67c,
+    skySunGlow: 0xff9f4e,
+    skyBottom: 0x7a4428,
+    sunDir: [78, 72, 42],
+    envIntensity: 0.95,
+  },
+});
+
+export function getMapTheme(mapId) {
+  return MAP_THEMES[mapId] || MAP_THEMES.VEYRON_ISLAND;
+}
+
 /**
  * Manages the Three.js Scene, atmospheric sky dome, fog, lighting rig,
- * and clean disposal of world objects.
+ * texel-snapped soft directional shadows, and clean disposal of world objects.
  */
 export class SceneManager {
   constructor(quality) {
     this.quality = quality;
+    this.activeMapId = quality?.settings?.selectedMap || 'VEYRON_ISLAND';
+    const theme = getMapTheme(this.activeMapId);
+
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x88b8d8);
-    this.scene.fog = new THREE.FogExp2(0x9bc4de, quality.fogDensity);
+    this.scene.background = new THREE.Color(theme.background);
+    this.scene.fog = new THREE.FogExp2(theme.fogColor, quality.fogDensity);
 
     this._worldRoot = new THREE.Group();
     this._worldRoot.name = 'WorldRoot';
@@ -17,32 +61,39 @@ export class SceneManager {
 
     this._sunLight = null;
     this._sunTarget = new THREE.Object3D();
-    this._sunOffset = new THREE.Vector3(65, 95, 45);
+    this._sunOffset = new THREE.Vector3(...theme.sunDir);
+    this._shadowFrustum = quality.shadowFrustum ?? 46;
     this._skyMesh = null;
 
-    this._setupLighting();
-    this._setupSkyDome();
+    this._setupLighting(theme);
+    this._setupSkyDome(theme);
   }
 
-  _setupLighting() {
-    const hemiLight = new THREE.HemisphereLight(0xdaf0ff, 0x4b6344, 0.95);
+  _setupLighting(theme) {
+    const hemiLight = new THREE.HemisphereLight(
+      theme.hemiSky,
+      theme.hemiGround,
+      theme.hemiIntensity
+    );
     hemiLight.position.set(0, 120, 0);
     this.scene.add(hemiLight);
 
-    const sun = new THREE.DirectionalLight(0xfff1d6, 2.35);
+    const sun = new THREE.DirectionalLight(theme.sunColor, theme.sunIntensity);
     sun.position.copy(this._sunOffset);
-    sun.castShadow = this.quality.shadowsEnabled;
+    sun.castShadow = Boolean(this.quality.shadowsEnabled);
     sun.shadow.mapSize.set(this.quality.shadowMapSize, this.quality.shadowMapSize);
     sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 260;
+    sun.shadow.camera.far = 250;
+    sun.shadow.radius = this.quality.shadowRadius ?? 2.8;
 
-    const frustum = 58;
+    const frustum = this._shadowFrustum;
     sun.shadow.camera.left = -frustum;
     sun.shadow.camera.right = frustum;
     sun.shadow.camera.top = frustum;
     sun.shadow.camera.bottom = -frustum;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.03;
+    sun.shadow.bias = -0.00035;
+    sun.shadow.normalBias = 0.025;
+    sun.shadow.camera.updateProjectionMatrix();
 
     this.scene.add(this._sunTarget);
     sun.target = this._sunTarget;
@@ -50,61 +101,74 @@ export class SceneManager {
     this._hemiLight = hemiLight;
     this._sunLight = sun;
 
-    // Subtle cool rim/fill light for strong hero & compound silhouette separation
-    const rimLight = new THREE.DirectionalLight(0x8ec5ff, 0.65);
+    // Subtle cool sky rim/fill light for hero & structure silhouette separation
+    const rimLight = new THREE.DirectionalLight(theme.rimColor, theme.rimIntensity);
     rimLight.position.set(-55, 42, -50);
     this.scene.add(rimLight);
     this._rimLight = rimLight;
   }
 
-  setMapTheme(mapId) {
-    const isDesert = mapId === 'REDROCK_CANYON';
-    if (isDesert) {
-      this.scene.background.setHex(0xd4956a);
-      this.scene.fog.color.setHex(0xd8a378);
-      if (this._hemiLight) {
-        this._hemiLight.color.setHex(0xffe7c2);
-        this._hemiLight.groundColor.setHex(0x7c482c);
-        this._hemiLight.intensity = 1.0;
-      }
-      if (this._sunLight) {
-        this._sunLight.color.setHex(0xffd7a3);
-        this._sunLight.intensity = 2.55;
-      }
-      if (this._rimLight) {
-        this._rimLight.color.setHex(0x8ab8ff);
-      }
-      if (this._skyMesh?.material?.uniforms) {
-        this._skyMesh.material.uniforms.topColor.value.setHex(0x28436e);
-        this._skyMesh.material.uniforms.horizonColor.value.setHex(0xf2b57e);
-        this._skyMesh.material.uniforms.sunGlowColor.value.setHex(0xffa95c);
-        this._skyMesh.material.uniforms.bottomColor.value.setHex(0x824d31);
-      }
-    } else {
-      this.scene.background.setHex(0x88b8d8);
-      this.scene.fog.color.setHex(0x9bc4de);
-      if (this._hemiLight) {
-        this._hemiLight.color.setHex(0xdaf0ff);
-        this._hemiLight.groundColor.setHex(0x4b6344);
-        this._hemiLight.intensity = 0.95;
-      }
-      if (this._sunLight) {
-        this._sunLight.color.setHex(0xfff1d6);
-        this._sunLight.intensity = 2.35;
-      }
-      if (this._rimLight) {
-        this._rimLight.color.setHex(0x8ec5ff);
-      }
-      if (this._skyMesh?.material?.uniforms) {
-        this._skyMesh.material.uniforms.topColor.value.setHex(0x164d8c);
-        this._skyMesh.material.uniforms.horizonColor.value.setHex(0xc6e2f2);
-        this._skyMesh.material.uniforms.sunGlowColor.value.setHex(0xffd296);
-        this._skyMesh.material.uniforms.bottomColor.value.setHex(0x245675);
+  updateShadowQuality(quality) {
+    this.quality = quality;
+    this._shadowFrustum = quality.shadowFrustum ?? 46;
+    if (this.scene.fog && Number.isFinite(quality.fogDensity)) {
+      this.scene.fog.density = quality.fogDensity;
+    }
+    const sun = this._sunLight;
+    if (!sun) return;
+    sun.castShadow = Boolean(quality.shadowsEnabled);
+    sun.shadow.radius = quality.shadowRadius ?? 2.8;
+    const f = this._shadowFrustum;
+    sun.shadow.camera.left = -f;
+    sun.shadow.camera.right = f;
+    sun.shadow.camera.top = f;
+    sun.shadow.camera.bottom = -f;
+    sun.shadow.camera.updateProjectionMatrix();
+
+    if (
+      sun.shadow.mapSize.x !== quality.shadowMapSize ||
+      sun.shadow.mapSize.y !== quality.shadowMapSize
+    ) {
+      sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
       }
     }
   }
 
-  _setupSkyDome() {
+  setMapTheme(mapId) {
+    this.activeMapId = mapId === 'REDROCK_CANYON' ? 'REDROCK_CANYON' : 'VEYRON_ISLAND';
+    const theme = getMapTheme(this.activeMapId);
+
+    this.scene.background.setHex(theme.background);
+    this.scene.fog.color.setHex(theme.fogColor);
+    this._sunOffset.set(...theme.sunDir);
+
+    if (this._hemiLight) {
+      this._hemiLight.color.setHex(theme.hemiSky);
+      this._hemiLight.groundColor.setHex(theme.hemiGround);
+      this._hemiLight.intensity = theme.hemiIntensity;
+    }
+    if (this._sunLight) {
+      this._sunLight.color.setHex(theme.sunColor);
+      this._sunLight.intensity = theme.sunIntensity;
+    }
+    if (this._rimLight) {
+      this._rimLight.color.setHex(theme.rimColor);
+      this._rimLight.intensity = theme.rimIntensity;
+    }
+    if (this._skyMesh?.material?.uniforms) {
+      const u = this._skyMesh.material.uniforms;
+      u.topColor.value.setHex(theme.skyTop);
+      u.horizonColor.value.setHex(theme.skyHorizon);
+      u.sunGlowColor.value.setHex(theme.skySunGlow);
+      u.bottomColor.value.setHex(theme.skyBottom);
+      u.sunDir.value.copy(this._sunOffset).normalize();
+    }
+  }
+
+  _setupSkyDome(theme) {
     const sunDir = this._sunOffset.clone().normalize();
     const skyGeo = new THREE.SphereGeometry(520, 32, 20);
     const skyMat = new THREE.ShaderMaterial({
@@ -112,10 +176,10 @@ export class SceneManager {
       depthWrite: false,
       fog: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x164d8c) },
-        horizonColor: { value: new THREE.Color(0xc6e2f2) },
-        sunGlowColor: { value: new THREE.Color(0xffd296) },
-        bottomColor: { value: new THREE.Color(0x245675) },
+        topColor: { value: new THREE.Color(theme.skyTop) },
+        horizonColor: { value: new THREE.Color(theme.skyHorizon) },
+        sunGlowColor: { value: new THREE.Color(theme.skySunGlow) },
+        bottomColor: { value: new THREE.Color(theme.skyBottom) },
         sunDir: { value: sunDir },
         uTime: { value: 0 },
       },
@@ -209,7 +273,8 @@ export class SceneManager {
 
     if (!this._sunLight || !this.quality.shadowsEnabled) return;
 
-    const texelWorldSize = 116 / this.quality.shadowMapSize;
+    const span = this._shadowFrustum * 2;
+    const texelWorldSize = span / this.quality.shadowMapSize;
     const snappedX = Math.round(x / texelWorldSize) * texelWorldSize;
     const snappedZ = Math.round(z / texelWorldSize) * texelWorldSize;
 

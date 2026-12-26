@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CharacterSkins } from '../core/ProfileStore.js';
 import { buildWeaponMesh } from '../weapons/WeaponBuilder.js';
 import { getConcreteTexture, getHazardStripeTexture } from '../engine/ProceduralTextures.js';
+import { getMaterialLibrary } from '../engine/MaterialLibrary.js';
 
 function createLabelSprite(text, isReady = false, isLocal = false) {
   const canvas = document.createElement('canvas');
@@ -52,36 +53,39 @@ function buildLobbySoldier(skinId = 'VANGUARD', hasWeapon = true, weaponId = 'AR
   const skin = CharacterSkins[skinId] || CharacterSkins.VANGUARD;
   const root = new THREE.Group();
 
+  const mats = getMaterialLibrary();
   const matSuit = new THREE.MeshStandardMaterial({
     color: skin.armorColor,
-    roughness: 0.65,
+    map: mats.armorFabricTex || null,
+    normalMap: mats.armorFabricNormal || null,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: mats.armorFabricRoughness || null,
+    roughness: mats.armorFabricRoughness ? 1.0 : 0.65,
     metalness: 0.14,
-    flatShading: true,
+    envMapIntensity: 0.95,
   });
-  const matArmor = new THREE.MeshStandardMaterial({
-    color: 0x1a222d,
-    roughness: 0.44,
-    metalness: 0.55,
-    envMapIntensity: 1.15,
-    flatShading: true,
-  });
+  const matArmor = mats.armorVest;
   const matAccent = new THREE.MeshStandardMaterial({
     color: skin.accentColor,
-    roughness: 0.35,
+    roughness: 0.28,
+    metalness: 0.3,
     emissive: skin.accentColor,
-    emissiveIntensity: 0.42,
-    flatShading: true,
+    emissiveIntensity: 0.45,
+    envMapIntensity: 1.15,
   });
   const matHelmet = new THREE.MeshStandardMaterial({
     color: skin.helmetColor,
-    roughness: 0.5,
-    metalness: 0.35,
-    flatShading: true,
+    normalMap: mats.armorFabricNormal || null,
+    normalScale: new THREE.Vector2(0.3, 0.3),
+    roughness: 0.42,
+    metalness: 0.48,
+    envMapIntensity: 1.2,
   });
   const matSkin = new THREE.MeshStandardMaterial({
     color: 0xdcb494,
-    roughness: 0.85,
-    flatShading: true,
+    roughness: 0.78,
+    metalness: 0.02,
+    envMapIntensity: 0.65,
   });
 
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 0.32), matSuit);

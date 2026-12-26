@@ -22,6 +22,247 @@ function finalizeTexture(canvas, repeatX = 1, repeatY = 1, isColor = true) {
   return tex;
 }
 
+/**
+ * Generates a tileable tangent-space normal map from a normalized [0..1] Float32 height field
+ * using a wrapped 3x3 Sobel filter. Output stays linear (NoColorSpace).
+ */
+function buildNormalTexture(heights, size, strength, repeatX = 1, repeatY = 1) {
+  const c = makeCanvas(size, size);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const at = (x, y) => {
+    const wx = ((x % size) + size) % size;
+    const wy = ((y % size) + size) % size;
+    return heights[wy * size + wx];
+  };
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const tl = at(x - 1, y - 1);
+      const t = at(x, y - 1);
+      const tr = at(x + 1, y - 1);
+      const l = at(x - 1, y);
+      const r = at(x + 1, y);
+      const bl = at(x - 1, y + 1);
+      const b = at(x, y + 1);
+      const br = at(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br) - (tl + 2 * l + bl);
+      const dy = (bl + 2 * b + br) - (tl + 2 * t + tr);
+      let nx = -dx * strength;
+      let ny = -dy * strength;
+      let nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+      nx *= invLen;
+      ny *= invLen;
+      nz *= invLen;
+
+      const idx = (y * size + x) * 4;
+      d[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      d[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      d[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return finalizeTexture(c, repeatX, repeatY, false);
+}
+
+/**
+ * Generates a linear grayscale roughness map from a normalized [0..1] Float32 roughness array.
+ */
+function buildRoughnessTexture(values, size, repeatX = 1, repeatY = 1) {
+  const c = makeCanvas(size, size);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  for (let i = 0; i < size * size; i += 1) {
+    const v = Math.max(0, Math.min(255, Math.round(values[i] * 255)));
+    const idx = i * 4;
+    d[idx] = v;
+    d[idx + 1] = v;
+    d[idx + 2] = v;
+    d[idx + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return finalizeTexture(c, repeatX, repeatY, false);
+}
+
+function hashNoise(x, y, seed = 1) {
+  const s = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+export function getConcreteMaps() {
+  const key = 'concreteMaps';
+  if (_cache.has(key)) return _cache.get(key);
+  const map = getConcreteTexture();
+  if (!map) return { map: null, normalMap: null, roughnessMap: null };
+
+  const size = 128;
+  const h = new Float32Array(size * size);
+  const r = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const idx = y * size + x;
+      const n = hashNoise(x * 0.45, y * 0.45, 3) * 0.55 + hashNoise(x * 1.1, y * 1.1, 7) * 0.45;
+      const seamX = x < 2 || x > size - 3 || Math.abs(x - 64) < 2;
+      const seamY = y < 2 || y > size - 3 || Math.abs(y - 64) < 2;
+      const groove = seamX || seamY ? -0.45 : 0;
+      h[idx] = 0.55 + (n - 0.5) * 0.35 + groove;
+      r[idx] = seamX || seamY ? 0.96 : 0.72 + n * 0.22;
+    }
+  }
+  const bundle = {
+    map,
+    normalMap: buildNormalTexture(h, size, 1.8, 2, 2),
+    roughnessMap: buildRoughnessTexture(r, size, 2, 2),
+  };
+  _cache.set(key, bundle);
+  return bundle;
+}
+
+export function getMetalPanelMaps() {
+  const key = 'metalPanelMaps';
+  if (_cache.has(key)) return _cache.get(key);
+  const map = getMetalPanelTexture();
+  if (!map) return { map: null, normalMap: null, roughnessMap: null };
+
+  const size = 128;
+  const h = new Float32Array(size * size);
+  const r = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const idx = y * size + x;
+      const rib = Math.sin((x / 8) * Math.PI * 2) * 0.5 + 0.5;
+      const band = y > 58 && y < 68 ? 0.25 : 0;
+      const micro = (hashNoise(x * 0.7, y * 0.7, 11) - 0.5) * 0.1;
+      h[idx] = rib * 0.72 + band + micro;
+      // Smooth peaks catch bright HDR sky reflections, grooves stay rougher
+      r[idx] = 0.28 + (1 - rib) * 0.28 + (band > 0 ? 0.12 : 0) + micro * 0.15;
+    }
+  }
+  const bundle = {
+    map,
+    normalMap: buildNormalTexture(h, size, 2.3, 2, 1),
+    roughnessMap: buildRoughnessTexture(r, size, 2, 1),
+  };
+  _cache.set(key, bundle);
+  return bundle;
+}
+
+export function getWoodPlankMaps() {
+  const key = 'woodPlankMaps';
+  if (_cache.has(key)) return _cache.get(key);
+  const map = getWoodPlankTexture();
+  if (!map) return { map: null, normalMap: null, roughnessMap: null };
+
+  const size = 128;
+  const h = new Float32Array(size * size);
+  const r = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    const seam = y % 16 === 0 || y % 16 === 15;
+    for (let x = 0; x < size; x += 1) {
+      const idx = y * size + x;
+      const grain = Math.sin(y * 1.3 + Math.sin(x * 0.08 + Math.floor(y / 16)) * 2.5) * 0.5 + 0.5;
+      const fine = hashNoise(x * 0.25, y * 1.2, 19) * 0.2;
+      h[idx] = seam ? 0.12 : 0.55 + (grain - 0.5) * 0.24 + fine * 0.12;
+      r[idx] = seam ? 0.96 : 0.68 + grain * 0.22;
+    }
+  }
+  const bundle = {
+    map,
+    normalMap: buildNormalTexture(h, size, 2.0, 2, 2),
+    roughnessMap: buildRoughnessTexture(r, size, 2, 2),
+  };
+  _cache.set(key, bundle);
+  return bundle;
+}
+
+export function getAsphaltMaps() {
+  const key = 'asphaltMaps';
+  if (_cache.has(key)) return _cache.get(key);
+  const map = getAsphaltTexture();
+  if (!map) return { map: null, normalMap: null, roughnessMap: null };
+
+  const size = 128;
+  const h = new Float32Array(size * size);
+  const r = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const idx = y * size + x;
+      const pebble = hashNoise(x * 0.8, y * 0.8, 29) * 0.6 + hashNoise(x * 1.9, y * 1.9, 31) * 0.4;
+      const stripe = x >= 60 && x <= 68 && (y % 32) > 4 && (y % 32) < 22;
+      h[idx] = stripe ? 0.66 + pebble * 0.08 : 0.35 + pebble * 0.5;
+      r[idx] = stripe ? 0.52 : 0.78 + pebble * 0.2;
+    }
+  }
+  const bundle = {
+    map,
+    normalMap: buildNormalTexture(h, size, 1.9, 1, 2),
+    roughnessMap: buildRoughnessTexture(r, size, 1, 2),
+  };
+  _cache.set(key, bundle);
+  return bundle;
+}
+
+export function getArmorFabricMaps() {
+  const key = 'armorFabricMaps';
+  if (_cache.has(key)) return _cache.get(key);
+  const map = getArmorFabricTexture();
+  if (!map) return { map: null, normalMap: null, roughnessMap: null };
+
+  const size = 64;
+  const h = new Float32Array(size * size);
+  const r = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const idx = y * size + x;
+      const weave = ((x >> 1) + (y >> 1)) % 2 === 0 ? 0.68 : 0.38;
+      const thread = (Math.sin(x * 1.57) + Math.sin(y * 1.57)) * 0.08;
+      h[idx] = weave + thread;
+      r[idx] = weave > 0.5 ? 0.66 : 0.84;
+    }
+  }
+  const bundle = {
+    map,
+    normalMap: buildNormalTexture(h, size, 1.4, 2, 2),
+    roughnessMap: buildRoughnessTexture(r, size, 2, 2),
+  };
+  _cache.set(key, bundle);
+  return bundle;
+}
+
+export function getTerrainMaps() {
+  const key = 'terrainMaps';
+  if (_cache.has(key)) return _cache.get(key);
+  const map = getTerrainDetailTexture();
+  if (!map) return { map: null, normalMap: null, roughnessMap: null };
+
+  const size = 128;
+  const h = new Float32Array(size * size);
+  const r = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const idx = y * size + x;
+      const macro = Math.sin(x * 0.14) * Math.cos(y * 0.14) * 0.25 + 0.5;
+      const grain = hashNoise(x * 0.65, y * 0.65, 43) * 0.55 + hashNoise(x * 1.6, y * 1.6, 47) * 0.45;
+      h[idx] = macro * 0.45 + grain * 0.55;
+      r[idx] = 0.78 + grain * 0.2;
+    }
+  }
+  const bundle = {
+    map,
+    normalMap: buildNormalTexture(h, size, 1.65, 28, 28),
+    roughnessMap: buildRoughnessTexture(r, size, 28, 28),
+  };
+  _cache.set(key, bundle);
+  return bundle;
+}
+
 export function getConcreteTexture() {
   const key = 'concrete';
   if (_cache.has(key)) return _cache.get(key);

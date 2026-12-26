@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { ParticleSystem } from './ParticleSystem.js';
 
 const MAX_TRACERS = 48;
-const MAX_SPARKS = 64;
 
 /**
- * Pooled 3D bullet tracers and impact sparks for zero-GC combat visuals.
+ * Pooled 3D bullet tracers, expanding shockwave rings, dynamic muzzle flash light,
+ * and unified GPU ParticleSystem (2 draw calls for 896 additive/smoke particles).
  */
 export class CombatEffectsManager {
   constructor(sceneManager) {
@@ -15,11 +16,10 @@ export class CombatEffectsManager {
     this._tracers = [];
     this._tracerCursor = 0;
 
-    this._sparks = [];
-    this._sparkCursor = 0;
-
     this._rings = [];
     this._ringCursor = 0;
+
+    this.particles = new ParticleSystem(sceneManager);
 
     this._muzzleFlash = null;
     this._muzzleLight = null;
@@ -32,11 +32,10 @@ export class CombatEffectsManager {
 
   init() {
     this._tracers = [];
-    this._sparks = [];
     this._rings = [];
     this._root.clear();
 
-    const tracerGeo = new THREE.CylinderGeometry(0.024, 0.024, 1, 4);
+    const tracerGeo = new THREE.CylinderGeometry(0.022, 0.022, 1, 4);
     const tracerMat = new THREE.MeshBasicMaterial({
       color: 0xffd27d,
       transparent: true,
@@ -64,22 +63,8 @@ export class CombatEffectsManager {
     this._muzzleLight.visible = false;
     this._root.add(this._muzzleFlash, this._muzzleLight);
 
-    const sparkGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
-    for (let i = 0; i < MAX_SPARKS; i += 1) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-      const mesh = new THREE.Mesh(sparkGeo, mat);
-      mesh.visible = false;
-      this._root.add(mesh);
-      this._sparks.push({
-        mesh,
-        vel: new THREE.Vector3(),
-        life: 0,
-        maxLife: 0.25,
-      });
-    }
-
     // Pooled expanding impact shockwave rings (non-allocating VFX layer)
-    const ringGeo = new THREE.RingGeometry(0.18, 0.34, 16);
+    const ringGeo = new THREE.RingGeometry(0.18, 0.34, 20);
     ringGeo.rotateX(-Math.PI * 0.5);
     for (let i = 0; i < 12; i += 1) {
       const rMat = new THREE.MeshBasicMaterial({
@@ -96,6 +81,7 @@ export class CombatEffectsManager {
     }
 
     this.sceneManager.addWorldObject(this._root);
+    this.particles.init();
   }
 
   spawnTracer(startPos, endPos, colorHex = 0xffd27d) {
@@ -118,7 +104,7 @@ export class CombatEffectsManager {
     item.life = item.maxLife;
   }
 
-  spawnMuzzleFlash(pos, colorHex = 0xffcf70) {
+  spawnMuzzleFlash(pos, colorHex = 0xffcf70, dir = null) {
     if (!this._muzzleFlash || !this._muzzleLight) return;
     this._muzzleFlash.position.copy(pos);
     this._muzzleFlash.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
@@ -129,24 +115,14 @@ export class CombatEffectsManager {
     this._muzzleLight.color.setHex(colorHex);
     this._muzzleLight.visible = true;
     this._muzzleLife = 0.055;
+
+    this.particles.emitMuzzleSmoke(pos, dir || { x: 0, y: 0.2, z: 0 });
   }
 
   spawnImpact(pos, colorHex = 0xfbbf24, count = 4) {
-    if (this._sparks.length === 0) return;
-    for (let i = 0; i < count; i += 1) {
-      const s = this._sparks[this._sparkCursor];
-      this._sparkCursor = (this._sparkCursor + 1) % MAX_SPARKS;
-
-      s.mesh.position.copy(pos);
-      s.mesh.material.color.setHex(colorHex);
-      s.mesh.scale.setScalar(1);
-      s.mesh.visible = true;
-      s.life = s.maxLife;
-      s.vel.set(
-        (Math.random() - 0.5) * 7,
-        1.5 + Math.random() * 4.5,
-        (Math.random() - 0.5) * 7
-      );
+    this.particles.emitSparks(pos, Math.max(4, count * 2), colorHex, 7.5, -14);
+    if (count >= 3) {
+      this.particles.emitSmoke(pos, 2, 0xb8bec6, 0.75, 1.4, 0.55);
     }
 
     if (this._rings.length > 0) {
@@ -159,6 +135,10 @@ export class CombatEffectsManager {
       r.mesh.visible = true;
       r.life = r.maxLife;
     }
+  }
+
+  spawnExplosion(pos, radius = 8.5) {
+    this.particles.emitExplosion(pos, radius);
   }
 
   update(dt) {
@@ -179,19 +159,6 @@ export class CombatEffectsManager {
       }
     }
 
-    for (let i = 0; i < this._sparks.length; i += 1) {
-      const s = this._sparks[i];
-      if (!s.mesh.visible) continue;
-      s.life -= dt;
-      if (s.life <= 0) {
-        s.mesh.visible = false;
-        continue;
-      }
-      s.vel.y -= 14 * dt;
-      s.mesh.position.addScaledVector(s.vel, dt);
-      s.mesh.scale.setScalar(Math.max(0.1, s.life / s.maxLife));
-    }
-
     for (let i = 0; i < this._rings.length; i += 1) {
       const r = this._rings[i];
       if (!r.mesh.visible) continue;
@@ -204,11 +171,13 @@ export class CombatEffectsManager {
       r.mesh.scale.setScalar(0.5 + p * 3.4);
       r.mesh.material.opacity = (1 - p) * 0.85;
     }
+
+    this.particles.update(dt);
   }
 
   dispose() {
+    this.particles.dispose();
     this._tracers = [];
-    this._sparks = [];
     this._rings = [];
     if (this._root.parent) {
       this._root.parent.remove(this._root);

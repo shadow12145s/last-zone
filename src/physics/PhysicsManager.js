@@ -117,6 +117,129 @@ export class PhysicsManager {
     return this.world.createCollider(desc);
   }
 
+  createDynamicCuboid(cx, cy, cz, hx, hy, hz, options = {}) {
+    const {
+      density = 1.0,
+      friction = 0.72,
+      restitution = 0.16,
+      linearDamping = 0.35,
+      angularDamping = 0.6,
+      ccd = false,
+      yaw = 0,
+    } = options;
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(cx, cy, cz)
+      .setLinearDamping(linearDamping)
+      .setAngularDamping(angularDamping);
+    if (yaw !== 0) {
+      const half = yaw * 0.5;
+      bodyDesc.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
+    }
+    if (ccd) bodyDesc.setCcdEnabled(true);
+    const body = this.world.createRigidBody(bodyDesc);
+    const colliderDesc = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+      .setDensity(density)
+      .setFriction(friction)
+      .setRestitution(restitution);
+    const collider = this.world.createCollider(colliderDesc, body);
+    return { body, collider };
+  }
+
+  createDynamicCylinder(cx, cy, cz, halfHeight, radius, options = {}) {
+    const {
+      density = 1.2,
+      friction = 0.68,
+      restitution = 0.18,
+      linearDamping = 0.35,
+      angularDamping = 0.55,
+      ccd = false,
+    } = options;
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(cx, cy, cz)
+      .setLinearDamping(linearDamping)
+      .setAngularDamping(angularDamping);
+    if (ccd) bodyDesc.setCcdEnabled(true);
+    const body = this.world.createRigidBody(bodyDesc);
+    const colliderDesc = RAPIER.ColliderDesc.cylinder(halfHeight, radius)
+      .setDensity(density)
+      .setFriction(friction)
+      .setRestitution(restitution);
+    const collider = this.world.createCollider(colliderDesc, body);
+    return { body, collider };
+  }
+
+  createDynamicBall(cx, cy, cz, radius, options = {}) {
+    const {
+      density = 2.0,
+      friction = 0.55,
+      restitution = 0.42,
+      linearDamping = 0.18,
+      angularDamping = 0.35,
+      ccd = true,
+      linvel = null,
+    } = options;
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(cx, cy, cz)
+      .setLinearDamping(linearDamping)
+      .setAngularDamping(angularDamping)
+      .setCcdEnabled(ccd);
+    if (linvel) {
+      bodyDesc.setLinvel(linvel.x, linvel.y, linvel.z);
+    }
+    const body = this.world.createRigidBody(bodyDesc);
+    const colliderDesc = RAPIER.ColliderDesc.ball(radius)
+      .setDensity(density)
+      .setFriction(friction)
+      .setRestitution(restitution);
+    const collider = this.world.createCollider(colliderDesc, body);
+    return { body, collider };
+  }
+
+  /**
+   * Applies radial explosion impulse to all nearby dynamic rigid bodies
+   * (crates, barrels, debris), waking sleeping bodies automatically.
+   */
+  applyRadialImpulse(origin, radius, strength = 18, upwardBias = 0.55) {
+    if (!this.world || radius <= 0) return 0;
+    let affected = 0;
+    this.world.bodies.forEach((body) => {
+      if (!body.isDynamic()) return;
+      const p = body.translation();
+      const dx = p.x - origin.x;
+      const dy = p.y - origin.y;
+      const dz = p.z - origin.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > radius || dist < 1e-4) return;
+      const falloff = 1 - dist / radius;
+      const mass = Math.max(0.5, body.mass());
+      const mag = strength * falloff * falloff * Math.min(mass, 12) * 0.45;
+      const inv = 1 / dist;
+      body.wakeUp();
+      body.applyImpulse(
+        {
+          x: dx * inv * mag,
+          y: (dy * inv + upwardBias) * mag,
+          z: dz * inv * mag,
+        },
+        true
+      );
+      body.applyTorqueImpulse(
+        {
+          x: (dz * inv) * mag * 0.12,
+          y: (Math.random() - 0.5) * mag * 0.08,
+          z: (-dx * inv) * mag * 0.12,
+        },
+        true
+      );
+      affected += 1;
+    });
+    return affected;
+  }
+
+  isBodyValid(body) {
+    return Boolean(body && this.world && this.world.bodies.contains(body.handle));
+  }
+
   createKinematicPlayer(x, y, z, radius = 0.4, halfHeight = 0.55) {
     const bodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y, z);
     const body = this.world.createRigidBody(bodyDesc);

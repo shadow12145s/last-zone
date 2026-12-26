@@ -13,14 +13,15 @@ const MAX_DAMAGE = 125;
  * and AoE damage against AI bots and Zombie Horde enemies.
  */
 export class ThrowableManager {
-  constructor(sceneManager) {
+  constructor(sceneManager, physicsManager = null) {
     this.sceneManager = sceneManager;
+    this.physicsManager = physicsManager;
     this._root = new THREE.Group();
     this._root.name = 'Throwables';
     this._active = [];
     this._blasts = [];
-    this._bodyGeo = new THREE.SphereGeometry(0.16, 8, 8);
-    this._ringGeo = new THREE.RingGeometry(0.4, 1.0, 20);
+    this._bodyGeo = new THREE.SphereGeometry(0.16, 12, 10);
+    this._ringGeo = new THREE.RingGeometry(0.4, 1.0, 24);
     this._ringGeo.rotateX(-Math.PI / 2);
     this._blastGeo = new THREE.SphereGeometry(1, 14, 10);
   }
@@ -33,6 +34,7 @@ export class ThrowableManager {
   throwFrag(origin, dir) {
     const mats = getMaterialLibrary();
     const mesh = new THREE.Mesh(this._bodyGeo, mats.emissiveAmber);
+    mesh.castShadow = true;
     mesh.position.copy(origin);
     this._root.add(mesh);
 
@@ -41,8 +43,23 @@ export class ThrowableManager {
     const vy = Math.max(4.5, dir.y * speed + 5.8);
     const vz = dir.z * speed;
 
+    let body = null;
+    if (this.physicsManager?.world && this.physicsManager.createDynamicBall) {
+      const handle = this.physicsManager.createDynamicBall(origin.x, origin.y, origin.z, 0.16, {
+        density: 2.2,
+        friction: 0.58,
+        restitution: 0.44,
+        linearDamping: 0.2,
+        angularDamping: 0.35,
+        ccd: true,
+        linvel: { x: vx, y: vy, z: vz },
+      });
+      body = handle.body;
+    }
+
     this._active.push({
       mesh,
+      body,
       pos: origin.clone(),
       vel: new THREE.Vector3(vx, vy, vz),
       fuse: FUSE_SECONDS,
@@ -51,7 +68,6 @@ export class ThrowableManager {
   }
 
   _spawnExplosion(pos) {
-    const mats = getMaterialLibrary();
     const ballMat = new THREE.MeshBasicMaterial({
       color: 0xff8c2b,
       transparent: true,
@@ -75,33 +91,44 @@ export class ThrowableManager {
 
     this._root.add(ball, ring);
     this._blasts.push({ ball, ring, matB: ballMat, matR: ringMat, age: 0, maxAge: 0.55 });
-    void mats;
   }
 
   update(dt, onExplode) {
     for (let i = this._active.length - 1; i >= 0; i -= 1) {
       const g = this._active[i];
       g.fuse -= dt;
-      g.vel.y += GRENADE_GRAVITY * dt;
-      g.pos.addScaledVector(g.vel, dt);
 
-      const gy = getTerrainHeight(g.pos.x, g.pos.z) + 0.16;
-      if (g.pos.y <= gy) {
-        g.pos.y = gy;
-        g.vel.y = Math.abs(g.vel.y) * 0.38;
-        g.vel.x *= 0.6;
-        g.vel.z *= 0.6;
-        g.bounced = true;
+      if (g.body && this.physicsManager?.isBodyValid(g.body)) {
+        const t = g.body.translation();
+        const q = g.body.rotation();
+        g.pos.set(t.x, t.y, t.z);
+        g.mesh.position.set(t.x, t.y, t.z);
+        g.mesh.quaternion.set(q.x, q.y, q.z, q.w);
+      } else {
+        g.vel.y += GRENADE_GRAVITY * dt;
+        g.pos.addScaledVector(g.vel, dt);
+        const gy = getTerrainHeight(g.pos.x, g.pos.z) + 0.16;
+        if (g.pos.y <= gy) {
+          g.pos.y = gy;
+          g.vel.y = Math.abs(g.vel.y) * 0.38;
+          g.vel.x *= 0.6;
+          g.vel.z *= 0.6;
+          g.bounced = true;
+        }
+        g.mesh.position.copy(g.pos);
       }
 
-      g.mesh.position.copy(g.pos);
       const blink = Math.sin(g.fuse * 26) > 0;
       g.mesh.scale.setScalar(blink ? 1.25 : 0.95);
 
       if (g.fuse <= 0) {
+        if (g.body && this.physicsManager?.isBodyValid(g.body)) {
+          this.physicsManager.removeRigidBody(g.body);
+        }
         this._root.remove(g.mesh);
         this._active.splice(i, 1);
         this._spawnExplosion(g.pos);
+        this.physicsManager?.applyRadialImpulse?.(g.pos, BLAST_RADIUS * 1.25, 26, 0.7);
         onExplode?.(g.pos, BLAST_RADIUS, MAX_DAMAGE);
       }
     }
@@ -128,7 +155,12 @@ export class ThrowableManager {
   }
 
   dispose() {
-    for (const g of this._active) this._root.remove(g.mesh);
+    for (const g of this._active) {
+      if (g.body && this.physicsManager?.isBodyValid(g.body)) {
+        this.physicsManager.removeRigidBody(g.body);
+      }
+      this._root.remove(g.mesh);
+    }
     this._active = [];
     for (const b of this._blasts) {
       this._root.remove(b.ball, b.ring);

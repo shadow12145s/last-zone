@@ -8,9 +8,11 @@ import {
   seededRandom,
 } from './TerrainNoise.js';
 import {
-  getTerrainDetailTexture,
+  getTerrainMaps,
+  getConcreteMaps,
 } from '../engine/ProceduralTextures.js';
 import { getMaterialLibrary } from '../engine/MaterialLibrary.js';
+import { WaterSystem } from './WaterSystem.js';
 
 /**
  * Builds and manages VEYRON ISLAND: terrain, ocean water, roads,
@@ -25,6 +27,7 @@ export class EnvironmentManager {
     this._root = new THREE.Group();
     this._root.name = 'VeyronIsland';
     this._waterMesh = null;
+    this._waterSystem = null;
     this._turbineRotors = [];
     this._buildingObstructions = [];
   }
@@ -94,13 +97,16 @@ export class EnvironmentManager {
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
 
-    const terrainDetail = getTerrainDetailTexture();
+    const terrainMaps = getTerrainMaps();
     const material = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: terrainDetail || null,
-      roughness: 0.9,
+      map: terrainMaps.map || null,
+      normalMap: terrainMaps.normalMap || null,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: terrainMaps.roughnessMap || null,
+      roughness: terrainMaps.roughnessMap ? 1.0 : 0.88,
       metalness: 0.04,
-      flatShading: true,
+      envMapIntensity: 0.82,
     });
 
     const terrainMesh = new THREE.Mesh(geometry, material);
@@ -131,39 +137,14 @@ export class EnvironmentManager {
   }
 
   _buildWater() {
-    const waterGeo = new THREE.PlaneGeometry(1400, 1400, 20, 20);
-    waterGeo.rotateX(-Math.PI / 2);
-
-    const isDesert = getActiveMapId() === 'REDROCK_CANYON';
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: isDesert ? 0x1a8f8c : 0x166b96,
-      roughness: 0.14,
-      metalness: 0.35,
-      envMapIntensity: 1.35,
-      transparent: true,
-      opacity: isDesert ? 0.88 : 0.84,
-      flatShading: true,
-    });
-    waterMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = { value: 0 };
-      waterMat.userData.shader = shader;
-      shader.vertexShader =
-        'uniform float uTime;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           vec4 wp = modelMatrix * vec4(transformed, 1.0);
-           transformed.y += sin(wp.x * 0.08 + uTime * 1.4) * 0.14 + cos(wp.z * 0.09 - uTime * 1.1) * 0.12;`
-        );
-    };
-    waterMat.customProgramCacheKey = () => 'veyron-ocean-waves';
-
-    const water = new THREE.Mesh(waterGeo, waterMat);
-    water.position.y = isDesert ? -0.6 : ISLAND_CONFIG.waterLevel;
-    water.receiveShadow = true;
-    water.name = 'VeyronOcean';
+    this._waterSystem = new WaterSystem(this.quality);
+    const water = this._waterSystem.build();
     this._root.add(water);
     this._waterMesh = water;
+  }
+
+  renderWaterReflection(renderer, scene, camera) {
+    this._waterSystem?.renderReflection(renderer, scene, camera);
   }
 
   _buildCompounds() {
@@ -670,11 +651,16 @@ export class EnvironmentManager {
 
     if (rocks.length === 0) return;
 
-    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rockMaps = getConcreteMaps();
+    const rockGeo = new THREE.DodecahedronGeometry(1, 1);
     const rockMat = new THREE.MeshStandardMaterial({
       color: getActiveMapId() === 'REDROCK_CANYON' ? 0xa34d34 : 0x6f7780,
-      roughness: 0.94,
-      flatShading: true,
+      normalMap: rockMaps.normalMap || null,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: rockMaps.roughnessMap || null,
+      roughness: rockMaps.roughnessMap ? 1.0 : 0.92,
+      metalness: 0.04,
+      envMapIntensity: 0.78,
     });
 
     const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, rocks.length);
@@ -795,13 +781,8 @@ export class EnvironmentManager {
       }
       this._birdMesh.instanceMatrix.needsUpdate = true;
     }
-    if (this._waterMesh) {
-      this._waterMesh.position.y =
-        ISLAND_CONFIG.waterLevel + Math.sin(elapsedTime * 1.15) * 0.06;
-      const wShader = this._waterMesh.material?.userData?.shader;
-      if (wShader?.uniforms?.uTime) {
-        wShader.uniforms.uTime.value = elapsedTime;
-      }
+    if (this._waterSystem) {
+      this._waterSystem.update(elapsedTime);
     }
     for (let i = 0; i < this._turbineRotors.length; i += 1) {
       this._turbineRotors[i].rotation.z = elapsedTime * 1.35;
@@ -809,6 +790,8 @@ export class EnvironmentManager {
   }
 
   dispose() {
+    this._waterSystem?.dispose();
+    this._waterSystem = null;
     this._waterMesh = null;
     this._grassMat = null;
     this._birdMesh = null;

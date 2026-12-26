@@ -11,6 +11,8 @@ import { SceneManager } from '../engine/SceneManager.js';
 import { RendererManager } from '../engine/RendererManager.js';
 import { PhysicsManager } from '../physics/PhysicsManager.js';
 import { EnvironmentManager } from '../world/EnvironmentManager.js';
+import { DynamicPropsManager } from '../world/DynamicPropsManager.js';
+import { VolumetricFog } from '../world/VolumetricFog.js';
 import { LootManager, LootType } from '../world/LootManager.js';
 import { SafeZoneManager } from '../world/SafeZoneManager.js';
 import { ZoneDevices } from '../world/ZoneDevices.js';
@@ -125,7 +127,6 @@ export class GameEngine {
 
     this.sceneManager = new SceneManager(this.quality);
     this.rendererManager = new RendererManager(this.canvas, this.quality);
-    this.rendererManager.bakeEnvironment(this.sceneManager.scene);
     this.cameraManager = new CameraManager(this.quality);
     this.cameraManager.attachToScene(this.sceneManager.scene);
     this.cameraManager.setAspect(this.rendererManager.getAspect());
@@ -207,6 +208,7 @@ export class GameEngine {
       onMapChanged: (mapId) => {
         setActiveMap(mapId);
         this.sceneManager?.setMapTheme(mapId);
+        this.rendererManager?.setMapTheme(mapId, this.sceneManager?.scene);
         this._applySettings({ ...this.quality.settings, selectedMap: mapId });
         this.uiManager.minimap?.bakeTerrain();
         this._buildLobbyShowcaseWorld();
@@ -246,7 +248,9 @@ export class GameEngine {
     this.safeZoneManager = new SafeZoneManager(this.sceneManager);
     this.zoneDevices = new ZoneDevices(this.sceneManager);
     this.effectsManager = new CombatEffectsManager(this.sceneManager);
-    this.throwableManager = new ThrowableManager(this.sceneManager);
+    this.volumetricFog = new VolumetricFog(this.sceneManager, this.quality);
+    this.throwableManager = new ThrowableManager(this.sceneManager, this.physicsManager);
+    this.dynamicProps = new DynamicPropsManager(this.sceneManager, this.physicsManager);
     this.trainingTargets = new TrainingTargets(this.sceneManager, this.physicsManager);
     this.botManager = new BotManager(this.sceneManager, this.physicsManager);
     this.zombieManager = new ZombieManager(this.sceneManager, this.physicsManager);
@@ -267,6 +271,8 @@ export class GameEngine {
           maxPixelRatio: this.quality?.maxPixelRatio ?? 1,
           vehicles: this.vehicleManager?.vehicles?.filter((v) => v.alive).length ?? 0,
           aliveZombies: this.zombieManager?.getAliveCount() ?? 0,
+          dynamicProps: this.dynamicProps?.aliveCount ?? 0,
+          particles: this.effectsManager?.particles?.getStats?.() ?? null,
           inVehicle: Boolean(this.playerController?.inVehicle),
           isCrouching: Boolean(this.playerController?.isCrouching),
           physics: this.physicsManager?.getStats?.() ?? null,
@@ -282,6 +288,7 @@ export class GameEngine {
     const savedMap = this.quality.settings?.selectedMap || 'VEYRON_ISLAND';
     setActiveMap(savedMap);
     this.sceneManager.setMapTheme(savedMap);
+    this.rendererManager.setMapTheme(savedMap, this.sceneManager.scene);
     this._buildLobbyShowcaseWorld();
 
     this.uiManager.setLoadingProgress(100, 'Ready');
@@ -461,11 +468,14 @@ export class GameEngine {
     this.quality.maxPixelRatio = preset.maxPixelRatio;
     this.quality.shadowMapSize = preset.shadowMapSize;
     this.quality.shadowsEnabled = preset.shadowsEnabled;
+    this.quality.shadowFrustum = preset.shadowFrustum;
+    this.quality.shadowRadius = preset.shadowRadius;
+    this.quality.fogDensity = preset.fogDensity;
+    this.quality.postProcess = preset.postProcess;
+    this.quality.environmentIntensity = preset.environmentIntensity;
 
-    if (this.rendererManager) {
-      this.rendererManager.renderer.shadowMap.enabled = preset.shadowsEnabled;
-      this.rendererManager.resize();
-    }
+    this.sceneManager?.updateShadowQuality(this.quality);
+    this.rendererManager?.updateQuality(this.quality, this.sceneManager?.scene);
     if (this.cameraManager) {
       this.cameraManager.mouseSensitivity = updated.mouseSensitivity;
       this.cameraManager.mobileSensitivity = updated.mobileSensitivity;
@@ -487,6 +497,7 @@ export class GameEngine {
       this.quality
     );
     this.environmentManager.build();
+    this.volumetricFog?.build();
     this.lobbyStage.build();
     this.uiManager.minimap.bakeTerrain();
     this._refreshLobbyVisuals();
@@ -541,10 +552,12 @@ export class GameEngine {
       this.quality
     );
     this.environmentManager.build();
+    this.volumetricFog?.build();
     this.safeZoneManager.init();
     this.zoneDevices.init();
     this.effectsManager.init();
     this.throwableManager?.init();
+    this.dynamicProps?.init();
     this.uiManager.minimap.bakeTerrain();
     this.uiManager.clearKillFeed();
 
@@ -657,6 +670,8 @@ export class GameEngine {
     this.zoneDevices?.dispose();
     this.effectsManager?.dispose();
     this.throwableManager?.dispose();
+    this.dynamicProps?.dispose();
+    this.volumetricFog?.dispose();
     this.environmentManager?.dispose();
     this.environmentManager = null;
 
@@ -1240,7 +1255,9 @@ export class GameEngine {
 
   _handleExplosion(pos, radius, maxDmg) {
     this.audioManager.playWeaponFire('SHOTGUN', 0.95);
-    this.effectsManager.spawnImpact(pos, 0xff9f2b, 10);
+    this.effectsManager.spawnExplosion(pos, radius);
+    this.effectsManager.spawnImpact(pos, 0xff9f2b, 6);
+    this.dynamicProps?.applyExplosionDamage(pos, radius, maxDmg);
     const player = this.playerController;
     if (!player) return;
 
@@ -1441,7 +1458,7 @@ export class GameEngine {
       def.id === 'SNIPER' ? 0xfef08a :
       def.id === 'LMG' ? 0x38bdf8 :
       0xffcf70;
-    this.effectsManager.spawnMuzzleFlash(this._muzzlePos, tracerColor);
+    this.effectsManager.spawnMuzzleFlash(this._muzzlePos, tracerColor, this._aimDir);
 
     for (let p = 0; p < def.pellets; p += 1) {
       this.cameraManager.getAimDirection(this._aimDir);
@@ -1574,7 +1591,16 @@ export class GameEngine {
             this._onOpponentEliminated(hitBot, player.callsign, def.shortName, true);
           }
         } else {
-          this.effectsManager.spawnImpact(this._hitPoint, 0xd1d5db, 3);
+          const propHit = this.dynamicProps?.applyBulletHit(
+            hit.collider.handle,
+            this._aimDir,
+            def.damage
+          );
+          this.effectsManager.spawnImpact(
+            this._hitPoint,
+            propHit?.kind === 'BARREL' ? 0xf97316 : 0xd1d5db,
+            propHit ? 5 : 3
+          );
         }
       } else {
         this._hitPoint.copy(this._aimOrigin).addScaledVector(this._aimDir, Math.min(80, def.range));
@@ -1814,9 +1840,52 @@ export class GameEngine {
       this._updateAimAssist(dt);
       this.zoneDevices?.update(dt);
       this.effectsManager.update(dt);
+      const isDesert = getActiveMapId() === 'REDROCK_CANYON';
+      if (this.playerController?.alive) {
+        this.effectsManager.particles?.updateAmbientDust(
+          this.playerController.position,
+          dt,
+          isDesert
+        );
+        if (this.playerController.inVehicle) {
+          const v = this.playerController.inVehicle;
+          if (Math.abs(v.speed) > 4.5 && Math.random() < dt * 18) {
+            this.effectsManager.particles?.emitFootDust(v.position, 1.65, isDesert);
+          }
+        } else if (
+          this.playerController.isGrounded &&
+          this.playerController.isSprinting &&
+          this.playerController.horizontalSpeed > 5.0 &&
+          Math.random() < dt * 11
+        ) {
+          this.effectsManager.particles?.emitFootDust(
+            this.playerController.position,
+            0.9,
+            isDesert
+          );
+        }
+      }
       this.throwableManager?.update(dt, (pos, radius, maxDmg) => {
         this._handleExplosion(pos, radius, maxDmg);
       });
+      if (this.dynamicProps) {
+        if (this.playerController?.alive) {
+          if (this.playerController.inVehicle) {
+            const v = this.playerController.inVehicle;
+            this.dynamicProps.applyMoverBump(v.position, v.velocity, 1.85, 1.9);
+          } else {
+            this.dynamicProps.applyMoverBump(
+              this.playerController.position,
+              this.playerController.velocity,
+              0.7,
+              0.85
+            );
+          }
+        }
+        this.dynamicProps.sync((pos, radius, maxDmg) => {
+          this._handleExplosion(pos, radius, maxDmg);
+        });
+      }
       this.trainingTargets?.update(dt);
       this.zombieManager?.updateVisuals(dt);
       this.vehicleManager?.updateVisuals();
@@ -1878,6 +1947,7 @@ export class GameEngine {
       );
 
       this.environmentManager.update(this._elapsedTime);
+      this.volumetricFog?.update(this._elapsedTime, this.cameraManager.camera.position);
       this.sceneManager.updateSkyTime(this._elapsedTime);
       this.sceneManager.updateSunTarget(
         this.playerController.position.x,
@@ -1945,6 +2015,7 @@ export class GameEngine {
       this._elapsedTime += dt;
       this.lobbyStage?.update(dt, this.cameraManager.camera);
       this.environmentManager?.update(this._elapsedTime);
+      this.volumetricFog?.update(this._elapsedTime, this.cameraManager.camera.position);
       this.sceneManager.updateSkyTime(this._elapsedTime);
       this.sceneManager.updateSunTarget(14, 12);
       if (this.stateManager.is(GameState.MATCHMAKING)) {
@@ -1952,6 +2023,11 @@ export class GameEngine {
       }
     }
 
+    this.environmentManager?.renderWaterReflection(
+      this.rendererManager.renderer,
+      this.sceneManager.scene,
+      this.cameraManager.camera
+    );
     this.rendererManager.render(this.sceneManager.scene, this.cameraManager.camera);
   }
 
