@@ -14,6 +14,7 @@ import { EnvironmentManager } from '../world/EnvironmentManager.js';
 import { DynamicPropsManager } from '../world/DynamicPropsManager.js';
 import { VolumetricFog } from '../world/VolumetricFog.js';
 import { LootManager, LootType } from '../world/LootManager.js';
+import { AirdropManager } from '../world/AirdropManager.js';
 import { getEffectiveWeaponStats, isAmmoCompatible } from '../world/LootDefs.js';
 import {
   resolveHitZone,
@@ -98,6 +99,7 @@ export class GameEngine {
     this._zoneTickAccumulator = 0;
     this._nearbyLoot = null;
     this._nearbyDevice = null;
+    this._nearbyCrate = null;
     this._stageDragging = false;
     this._stageLastX = 0;
 
@@ -293,6 +295,13 @@ export class GameEngine {
 
     this.lobbyStage = new LobbyStage(this.sceneManager);
     this.lootManager = new LootManager(this.sceneManager);
+    this.airdropManager = new AirdropManager(this.sceneManager, this.physicsManager, this.lootManager);
+    this.airdropManager.onEvent = (ev) => {
+      if (ev.type === 'INCOMING') this.uiManager.addKillFeed('AIRDROP', `AIRCRAFT INCOMING (#${ev.dropNumber})`, 'SKY');
+      else if (ev.type === 'LANDED') this.uiManager.addKillFeed('AIRDROP', `SUPPLY CRATE LANDED`, 'LOOT');
+      else if (ev.type === 'OPENED') this.uiManager.addKillFeed('AIRDROP', `HIGH-TIER CRATE OPENED`, 'EPIC');
+      else if (ev.type === 'ALREADY_LOOTED') this.uiManager.addKillFeed('AIRDROP', `CRATE ALREADY LOOTED`, 'EMPTY');
+    };
     this.safeZoneManager = new SafeZoneManager(this.sceneManager);
     this.zoneDevices = new ZoneDevices(this.sceneManager);
     this.effectsManager = new CombatEffectsManager(this.sceneManager);
@@ -625,6 +634,7 @@ export class GameEngine {
       this.lootManager.init(2026, this.physicsManager);
     } else if (!isWaiting) {
       this.lootManager.init(seed ?? (Date.now() & 0xffffff), this.physicsManager);
+      this.airdropManager?.init(seed ?? (Date.now() & 0xffffff));
     }
 
     this.playerController = new PlayerController(this.sceneManager, this.physicsManager);
@@ -678,6 +688,7 @@ export class GameEngine {
     this._zoneTickAccumulator = 0;
     this._nearbyLoot = null;
     this._nearbyDevice = null;
+    this._nearbyCrate = null;
 
     this.cameraManager.yaw = 0;
     this.cameraManager.pitch = isWaiting ? -0.15 : -0.22;
@@ -725,6 +736,7 @@ export class GameEngine {
     this.playerController?.dispose();
     this.playerController = null;
     this.lootManager?.dispose();
+    this.airdropManager?.dispose();
     this.safeZoneManager?.dispose();
     this.zoneDevices?.dispose();
     this.effectsManager?.dispose();
@@ -1196,12 +1208,15 @@ export class GameEngine {
       }
     }
 
+    this._nearbyCrate = this.airdropManager?.findNearestInteractable(player.position, 4.2) || null;
     this._nearbyDevice = this.zoneDevices?.findNearestReady(player.position, 3.2) || null;
     this._nearbyPickups = this.lootManager.findNearbyPickups(player.position, 3.2, 6);
     this._nearbyLoot = this._nearbyPickups[0] || null;
 
     const interactPressed = this.inputManager.consumeInteract();
-    if (this._nearbyDevice && interactPressed) {
+    if (this._nearbyCrate && interactPressed) {
+      this.airdropManager.openCrate(this._nearbyCrate);
+    } else if (this._nearbyDevice && interactPressed) {
       const activated = this.zoneDevices.activate(
         this._nearbyDevice,
         player,
@@ -1432,6 +1447,11 @@ export class GameEngine {
         this.uiManager.addKillFeed('VEHICLE', `DRIVING ${nearbyVeh.name}`, 'E/F EXIT');
         return;
       }
+    }
+    if (this._nearbyCrate && !this._nearbyCrate.looted && this.playerController) {
+      this.airdropManager.openCrate(this._nearbyCrate);
+      this._nearbyCrate = null;
+      return;
     }
     if (this._nearbyDevice && this.playerController) {
       const activated = this.zoneDevices.activate(
@@ -1959,6 +1979,7 @@ export class GameEngine {
 
       if (this.stateManager.is(GameState.PLAYING) && this.activeMode !== 'TRAINING_GROUND') {
         this.safeZoneManager.update(dt);
+        this.airdropManager?.update(dt, this.safeZoneManager, this.effectsManager?.particles);
         this._processZoneDamage(dt);
       }
 
@@ -2112,7 +2133,8 @@ export class GameEngine {
         this.playerController.position,
         this.cameraManager.yaw,
         this.safeZoneManager,
-        this.zoneDevices
+        this.zoneDevices,
+        this.airdropManager
       );
       this.uiManager.updateHud(dt, {
         cameraMode: this.cameraManager.mode,
@@ -2123,6 +2145,7 @@ export class GameEngine {
         nearbyLoot: this._nearbyLoot,
         nearbyPickups: this._nearbyPickups || [],
         nearbyDevice: this._nearbyDevice,
+        nearbyCrate: this._nearbyCrate,
         nowMs,
         matchElapsed: this._matchElapsed,
         gameState: this.stateManager.state,

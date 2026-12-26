@@ -121,7 +121,7 @@ export class MinimapRenderer {
     };
   }
 
-  render(dt, playerPos, playerYaw, safeZone, zoneDevices = null) {
+  render(dt, playerPos, playerYaw, safeZone, zoneDevices = null, airdropManager = null) {
     if (!this.ctx || !this._terrainCache) return;
     const ctx = this.ctx;
     const scale = this.size / ISLAND_CONFIG.size;
@@ -203,6 +203,22 @@ export class MinimapRenderer {
       ctx.beginPath();
       ctx.arc(curCenter.x, curCenter.y, curRadPx, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Airdrop supply crate markers (pulsing red/amber squares)
+    if (airdropManager && Array.isArray(airdropManager.crates)) {
+      for (const c of airdropManager.crates) {
+        if (c.looted) continue;
+        const cp = this._worldToMap(c.x, c.z);
+        ctx.save();
+        ctx.translate(cp.x, cp.y);
+        ctx.fillStyle = c.state === 'FALLING' ? '#f59e0b' : '#ef4444';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(-3.8, -3.8, 7.6, 7.6);
+        ctx.strokeRect(-3.8, -3.8, 7.6, 7.6);
+        ctx.restore();
+      }
     }
 
     // Gunfire pings

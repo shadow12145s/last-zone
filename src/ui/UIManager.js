@@ -1231,6 +1231,7 @@ export class UIManager {
       nearbyLoot,
       nearbyPickups = [],
       nearbyDevice = null,
+      nearbyCrate = null,
       nowMs,
       matchElapsed = 0,
       gameState,
@@ -1425,7 +1426,10 @@ export class UIManager {
       }
     }
 
-    if (nearbyDevice && this.elements.lootPrompt) {
+    if (nearbyCrate && !nearbyCrate.looted && this.elements.lootPrompt) {
+      this.elements.lootPrompt.textContent = `[E] OPEN SUPPLY CRATE`;
+      this.elements.lootPrompt.classList.remove('hidden');
+    } else if (nearbyDevice && this.elements.lootPrompt) {
       this.elements.lootPrompt.textContent = `[E] ${nearbyDevice.label}`;
       this.elements.lootPrompt.classList.remove('hidden');
     } else if (nearbyLoot && this.elements.lootPrompt) {
