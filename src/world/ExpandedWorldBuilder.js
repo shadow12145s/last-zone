@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   getActiveMapId,
   getTerrainHeight,
@@ -21,6 +22,7 @@ export class ExpandedWorldBuilder {
     this.buildingSystem = new BuildingSystem(physicsManager);
     this._lodDetails = [];
     this._radarRotors = [];
+    this._mergedGeos = [];
     this._lastTime = 0;
   }
 
@@ -497,6 +499,83 @@ export class ExpandedWorldBuilder {
       }
       detailGroup.add(posts, boards);
     }
+
+    // Batch A: Merge static exterior POI meshes by material/shadow flags (~538 -> ~25 draw calls)
+    this._mergeStaticExteriorMeshes(worldGroup);
+  }
+
+  _mergeStaticExteriorMeshes(worldGroup) {
+    worldGroup.updateMatrixWorld(true);
+    const invRoot = new THREE.Matrix4().copy(worldGroup.matrixWorld).invert();
+    const relMatrix = new THREE.Matrix4();
+    const rotorSet = new Set(this._radarRotors);
+    const toRemove = [];
+    const buckets = new Map();
+
+    const isExcluded = (obj) => {
+      let cur = obj;
+      while (cur && cur !== worldGroup) {
+        if (cur.name === 'InteriorLOD' || rotorSet.has(cur)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
+    worldGroup.traverse((obj) => {
+      if (!obj.isMesh || obj.isInstancedMesh || !obj.geometry || !obj.material) return;
+      if (Array.isArray(obj.material) || isExcluded(obj)) return;
+      const geo = obj.geometry;
+      if (!geo.attributes?.position || !geo.attributes?.normal) return;
+
+      const key = `${obj.material.uuid}_${obj.castShadow ? 1 : 0}_${obj.receiveShadow ? 1 : 0}_${geo.attributes.uv ? 1 : 0}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          material: obj.material,
+          castShadow: Boolean(obj.castShadow),
+          receiveShadow: Boolean(obj.receiveShadow),
+          geos: [],
+        };
+        buckets.set(key, bucket);
+      }
+
+      const cloned = geo.index ? geo.toNonIndexed() : geo.clone();
+      // Keep only standard attributes so mergeGeometries never fails on extras
+      for (const attr of Object.keys(cloned.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+          cloned.deleteAttribute(attr);
+        }
+      }
+      relMatrix.multiplyMatrices(invRoot, obj.matrixWorld);
+      cloned.applyMatrix4(relMatrix);
+      bucket.geos.push(cloned);
+      toRemove.push(obj);
+    });
+
+    if (toRemove.length === 0) return;
+
+    const mergedGroup = new THREE.Group();
+    mergedGroup.name = 'MergedPOIStatic';
+    mergedGroup.matrixAutoUpdate = false;
+
+    for (const bucket of buckets.values()) {
+      if (bucket.geos.length === 0) continue;
+      const merged = mergeGeometries(bucket.geos, false);
+      for (const g of bucket.geos) g.dispose();
+      if (!merged) continue;
+      this._mergedGeos.push(merged);
+      const mesh = new THREE.Mesh(merged, bucket.material);
+      mesh.castShadow = bucket.castShadow;
+      mesh.receiveShadow = bucket.receiveShadow;
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
+      mergedGroup.add(mesh);
+    }
+
+    for (const m of toRemove) {
+      if (m.parent) m.parent.remove(m);
+    }
+    worldGroup.add(mergedGroup);
   }
 
   update(elapsedTime, cameraPos = null) {
@@ -519,6 +598,8 @@ export class ExpandedWorldBuilder {
 
   dispose() {
     this.buildingSystem?.dispose();
+    for (const g of this._mergedGeos) g.dispose();
+    this._mergedGeos = [];
     this._lodDetails = [];
     this._radarRotors = [];
   }

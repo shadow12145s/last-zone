@@ -149,6 +149,10 @@ export class EnvironmentManager {
     this._waterMesh = water;
   }
 
+  get buildingSystem() {
+    return this._expandedWorld?.buildingSystem || null;
+  }
+
   renderWaterReflection(renderer, scene, camera) {
     this._waterSystem?.renderReflection(renderer, scene, camera);
   }

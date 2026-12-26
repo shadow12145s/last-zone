@@ -21,6 +21,15 @@ async function bootstrap() {
     console.error('[LAST ZONE] Fatal initialization error:', err);
     engine.uiManager.showError(err?.message || String(err));
   }
+
+  // Register static/WASM asset caching Service Worker after boot
+  if (
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    (location.protocol === 'https:' || location.hostname === 'localhost')
+  ) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 }
 
 bootstrap();
