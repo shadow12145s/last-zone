@@ -106,12 +106,81 @@ export class EnvironmentManager {
       vertexColors: true,
       map: terrainMaps.map || null,
       normalMap: terrainMaps.normalMap || null,
-      normalScale: new THREE.Vector2(0.7, 0.7),
+      normalScale: new THREE.Vector2(0.72, 0.72),
       roughnessMap: terrainMaps.roughnessMap || null,
       roughness: terrainMaps.roughnessMap ? 1.0 : 0.88,
       metalness: 0.04,
-      envMapIntensity: 0.82,
+      envMapIntensity: 0.85,
     });
+
+    // Batch B: Custom Terrain Splat-Map + Tri-Planar Cliff Strata + Wet Shoreline Shader
+    const waterLvl = isDesert ? -0.6 : 0.0;
+    material.customProgramCacheKey = () => `lz-terrain-splat-${isDesert ? 'desert' : 'island'}`;
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uWaterLvl = { value: waterLvl };
+      shader.uniforms.uIsDesert = { value: isDesert ? 1.0 : 0.0 };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vTerrainWorldPos;
+          varying vec3 vTerrainWorldNormal;`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uWaterLvl;
+          uniform float uIsDesert;
+          varying vec3 vTerrainWorldPos;
+          varying vec3 vTerrainWorldNormal;
+          float lzTHash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+          }
+          float lzTNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            vec2 u = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(lzTHash(i), lzTHash(i + vec2(1.0, 0.0)), u.x),
+              mix(lzTHash(i + vec2(0.0, 1.0)), lzTHash(i + vec2(1.0, 1.0)), u.x),
+              u.y
+            );
+          }`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          vec3 tn = normalize(vTerrainWorldNormal);
+          float cliffMask = smoothstep(0.68, 0.38, tn.y);
+          float macroN = lzTNoise(vTerrainWorldPos.xz * 0.045) * 0.6 + lzTNoise(vTerrainWorldPos.xz * 0.14) * 0.4;
+          // Break up repeating ground tiling with subtle world-space organic tone variation
+          diffuseColor.rgb *= mix(0.86, 1.14, macroN);
+          // Tri-planar horizontal rock strata on steep cliffs (prevents stretched UVs)
+          float strataX = lzTNoise(vec2(vTerrainWorldPos.z * 0.12, vTerrainWorldPos.y * 0.55));
+          float strataZ = lzTNoise(vec2(vTerrainWorldPos.x * 0.12, vTerrainWorldPos.y * 0.55));
+          float strata = mix(strataZ, strataX, abs(tn.x) / max(0.001, abs(tn.x) + abs(tn.z)));
+          vec3 rockTone = uIsDesert > 0.5
+            ? mix(vec3(0.42, 0.19, 0.13), vec3(0.68, 0.36, 0.24), strata)
+            : mix(vec3(0.28, 0.30, 0.33), vec3(0.52, 0.55, 0.58), strata);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rockTone, cliffMask * 0.85);
+          // Darken wet shoreline sand near water level
+          float wetMask = (1.0 - smoothstep(uWaterLvl - 0.1, uWaterLvl + 0.72, vTerrainWorldPos.y)) * (1.0 - cliffMask);
+          diffuseColor.rgb *= mix(1.0, 0.58, wetMask);`
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          float wetRough = 1.0 - smoothstep(uWaterLvl - 0.1, uWaterLvl + 0.65, vTerrainWorldPos.y);
+          roughnessFactor = mix(roughnessFactor, 0.22, wetRough * 0.82);`
+        );
+    };
 
     const terrainMesh = new THREE.Mesh(geometry, material);
     terrainMesh.receiveShadow = true;
